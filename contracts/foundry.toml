@@ -5,10 +5,12 @@ libs = ["lib"]
 
 # Match the deployed v4 PoolManager toolchain (v4-core v4.0.0)
 solc_version = "0.8.26"
-evm_version = "cancun"   # transient storage (tstore/tload) is used by v4
+evm_version = "cancun"  # transient storage (tstore/tload) is used by v4
 via_ir = true
 optimizer = true
-optimizer_runs = 44444444
+# 200 runs favours deploy size over per-call gas: SyndicateRouter must stay under the 24 KB contract limit
+# (EIP-170). At v4-core's 44444444 runs it is ~29 KB; at 200 it is ~21 KB.
+optimizer_runs = 200
 bytecode_hash = "none"
 
 # Deploy scripts read chain addresses from script/config/
@@ -20,14 +22,24 @@ remappings = [
   "@uniswap/v4-core/=lib/v4-core/",
   "@uniswap/v4-periphery/=lib/v4-periphery/",
   "forge-std/=lib/forge-std/src/",
-  "solmate/=lib/v4-core/lib/solmate/", # only used by v4-core's test Deployers
+  "solmate/=lib/v4-core/lib/solmate/",
 ]
 
 [profile.default.fuzz]
 runs = 1000
 
+[profile.default.invariant]
+runs = 64
+depth = 50
+fail_on_revert = true # the handler catches expected reverts itself;
+
 [rpc_endpoints]
+anvil = "http://127.0.0.1:8545"
 unichain_sepolia = "${UNICHAIN_SEPOLIA_RPC_URL}"
 base_sepolia = "${BASE_SEPOLIA_RPC_URL}"
+
+[etherscan]
+unichain_sepolia = { key = "${ETHERSCAN_API_KEY}", chain = 1301 }
+base_sepolia = { key = "${ETHERSCAN_API_KEY}", chain = 84532 }
 
 # See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options
