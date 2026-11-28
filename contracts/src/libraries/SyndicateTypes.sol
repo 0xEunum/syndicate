@@ -25,41 +25,39 @@ pragma solidity 0.8.26;
 
 /// @notice Labels the router attaches (via hookData) to every PoolManager call it makes on a Syndicate position.
 /// The hook only trusts these labels when `sender == router`, and every router call must carry one (rules are
-/// mandatory, never opt-in). See DESIGN_PROBLEMS.md P11 / P17.
+/// mandatory, never opt-in). See DESIGN_PROBLEMS.md P11, P17, P19–P24.
 enum Action {
     NONE,
-    MATCH, // add: a new deal's first liquidity
-    SWAP, // swap: rebalancing / match swap to the range's token mix
+    OPEN, // add: the leader opens a Syndicate (its first liquidity)
+    JOIN, // add: a follower joins, or the leader tops up (P19)
+    SWAP, // swap: to the range's token mix (open, join, rebalance)
     POKE, // remove 0: collect fees
     REBALANCE_REMOVE, // remove: leave the old range
     REBALANCE_ADD, // add: enter the new range (hook enforces rebalance caps, P13)
-    WITHDRAW, // remove: Bob's partial withdrawal (threshold still met)
-    CLOSE_ALEX_EXIT, // remove: Alex exits, deal closes
-    CLOSE_BOB, // remove: Bob closes the deal voluntarily
-    CLOSE_AUTO_EXIT // remove: Bob's withdrawal broke the safety threshold, deal force-closed
-
+    LEAVE, // remove: a follower leaves, or the leader withdraws within his skin rule
+    CLOSE_LEADER, // remove: the leader closes the Syndicate
+    CLOSE_AUTO_EXIT // remove: the leader's withdrawal broke his skin rule; everyone is exited (P21)
 }
 
-/// @notice Why a deal closed, as recorded in the deal history (P17).
+/// @notice Why a Syndicate closed, as recorded in its history (P17, P24).
 enum ExitReason {
     OPEN,
-    ALEX_EXIT,
-    BOB_CLOSED,
+    LEADER_CLOSED,
     AUTO_EXIT
 }
 
 /**
  * @title SyndicateHookData
- * @author Muzammil (Eunum)
+ * @author Muzammil Quraishi
  * @notice Encodes and decodes the label the router attaches to every PoolManager call:
- * abi.encode(Action, dealId, manager).
+ * abi.encode(Action, syndicateId, actor), where `actor` is the user the action is for (leader or follower).
  */
 library SyndicateHookData {
-    function encode(Action action, uint256 dealId, address manager) internal pure returns (bytes memory) {
-        return abi.encode(action, dealId, manager);
+    function encode(Action action, uint256 syndicateId, address actor) internal pure returns (bytes memory) {
+        return abi.encode(action, syndicateId, actor);
     }
 
-    function decode(bytes calldata data) internal pure returns (Action action, uint256 dealId, address manager) {
-        (action, dealId, manager) = abi.decode(data, (Action, uint256, address));
+    function decode(bytes calldata data) internal pure returns (Action action, uint256 syndicateId, address actor) {
+        (action, syndicateId, actor) = abi.decode(data, (Action, uint256, address));
     }
 }

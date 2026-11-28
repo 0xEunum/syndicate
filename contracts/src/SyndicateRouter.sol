@@ -49,25 +49,35 @@ error SyndicateRouter__NotPoolManager();
 error SyndicateRouter__WrongHook();
 error SyndicateRouter__NativeCurrencyUnsupported();
 error SyndicateRouter__InvalidParams();
-error SyndicateRouter__NotAlex();
-error SyndicateRouter__NotBob();
-error SyndicateRouter__OrderNotOpen(uint256 orderId);
-error SyndicateRouter__OrderVersionChanged(uint32 expected, uint32 actual);
-error SyndicateRouter__DealNotOpen(uint256 dealId);
-error SyndicateRouter__RatioTooLow(uint256 bobValue, uint256 requiredValue);
-error SyndicateRouter__PoolLiquidityTooLow(uint128 liquidity, uint128 required);
+error SyndicateRouter__NotLeader();
+error SyndicateRouter__SyndicateNotOpen(uint256 syndicateId);
+error SyndicateRouter__InsufficientShares(uint256 requested, uint256 available);
+error SyndicateRouter__CapacityReached(uint256 leaderShares, uint256 totalSharesAfter, uint16 minSkinBps);
+error SyndicateRouter__SharesBelowMinimum(uint256 shares, uint256 minShares);
 error SyndicateRouter__InsufficientLiquidity(uint128 liquidity, uint128 minLiquidity);
+error SyndicateRouter__FeeAboveLimit(uint16 cutBps, uint16 maxCutBps);
+error SyndicateRouter__BelowMinimumJoin(uint256 value, uint256 minJoinValue);
+error SyndicateRouter__NotOrderBook();
+error SyndicateRouter__NotDeployer();
+error SyndicateRouter__OrderBookAlreadySet();
+error SyndicateRouter__ZeroAddress();
 
 /**
  * @title SyndicateRouter
- * @author Muzammil (Eunum)
- * @notice Peer-to-peer co-investment for Uniswap v4 liquidity. A passive LP (Alex) posts an order with his own
- * terms; an experienced LP (Bob) can manage Alex's capital only by putting his own capital into the same v4
- * position, at Alex's minimum ratio.
- * @notice This contract keeps the books: orders and escrow, one v4 position per deal (salt = dealId), each party's
- * shares, the fee split and claimable balances. SyndicateHook enforces the rules on every pool action.
- * @dev Invariant: token balance ≥ open order escrows + deal idle balances + all claimable balances.
- * Every PoolManager call is labelled for the hook (see `Action`). ERC-20 pools only.
+ * @author Muzammil Quraishi
+ * @notice A market for Uniswap v4 liquidity management with skin in the game.
+ *  - Managers (leaders) open Syndicates: one v4 position funded with their own capital, a minimum skin fixed for
+ *    the Syndicate's life, and public terms (fee, minimum join) for new followers, editable at any time.
+ *  - Followers join a Syndicate on its public terms, or post an order in the SyndicateOrderBook with their own
+ *    terms; a manager fills it there, which opens a Syndicate here (`openFor`) with them as first follower at
+ *    their own fee (`joinFor`).
+ * Everyone in a Syndicate shares the same position and the same impermanent loss. Each follower's fee is locked
+ * when they join (DESIGN_PROBLEMS.md P25–P29).
+ * @notice This contract keeps the books: one v4 position per Syndicate (salt = syndicateId),
+ * shares, a gross fee accumulator with per-follower fees, per-share payouts at close and claimable balances.
+ * SyndicateHook enforces the rules on every pool action and records every manager's history.
+ * @dev Invariant: token balance ≥ Σ idle dust + Σ claimable balances + Σ followers' unsettled
+ * fees (gross) + Σ followers' close payouts. Every PoolManager call is labelled for the hook. ERC-20 pools only.
  */
 contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
     using PoolIdLibrary for PoolKey;
@@ -80,81 +90,119 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
                             TYPE DECLARATIONS
     //////////////////////////////////////////////////////////////*/
 
-    enum OrderStatus {
-        NONE,
-        OPEN,
-        MATCHED,
-        CANCELLED
-    }
-
     /**
-     * @notice An order's terms. Every value is Alex's choice and editable until a match.
-     * @param cutBps Share of Alex's fees paid to Bob (1_000 = 10%).
-     * @param minRatioBps Minimum value Bob must bring, relative to Alex's (40_000 = 4:1). Bob may bring more.
-     * @param thresholdBps Auto-exit if Bob's shares would fall below this share of the ratio (8_000 = 80%).
-     * @param minPoolLiquidity Floor on the pool's block-start active liquidity (P10).
+     * @notice A manager's terms for new followers. Editable at any time; followers keep the fee they joined with.
+     * @param cutBps Share of a new follower's fees paid to the manager (1_500 = 15%).
+     * @param minJoinValue Minimum value a new follower must add, in token1 units at the block-start price.
      */
-    struct Terms {
+    struct PublicTerms {
         uint16 cutBps;
-        uint32 minRatioBps;
-        uint16 thresholdBps;
-        uint128 minPoolLiquidity;
+        uint128 minJoinValue;
     }
 
     /**
-     * @notice A posted order with Alex's escrowed tokens.
-     * @param deposit0 True if Alex escrowed currency0, false for currency1.
-     * @param version Bumped on every edit; a match must name the version it saw (P16).
+     * @notice Everything a manager provides to open a Syndicate (directly, or by filling an order).
+     * @param amount0 Manager's currency0.
+     * @param amount1 Manager's currency1.
+     * @param minSkinBps Minimum share of the position the manager always holds (3_000 = 30%). Fixed for life.
+     * @param minLiquidity Slippage limit on the manager's own add.
      */
-    struct Order {
-        address alex;
-        OrderStatus status;
-        bool deposit0;
-        uint32 version;
-        uint128 amount;
-        Terms terms;
-        PoolKey key;
+    struct OpenParams {
+        uint128 amount0;
+        uint128 amount1;
+        int24 tickLower;
+        int24 tickUpper;
+        uint16 minSkinBps;
+        uint128 minLiquidity;
+        PublicTerms publicTerms;
     }
 
     /**
-     * @notice A live co-investment: one v4 position shared by Alex and Bob.
-     * @dev Shares are fixed units; the position's liquidity is split pro-rata by them (P6, P9).
-     * `idle0`/`idle1` are leftover dust owned pro-rata (P14).
+     * @notice A join request.
+     * @param amount0 currency0 to add.
+     * @param amount1 currency1 to add.
+     * @param minShares Slippage limit: the minimum shares to receive.
+     * @param maxCutBps The highest public fee the caller accepts; the join reverts if it's higher (P27).
      */
-    struct Deal {
-        address alex;
-        address bob;
+    struct JoinParams {
+        uint128 amount0;
+        uint128 amount1;
+        uint128 minShares;
+        uint16 maxCutBps;
+    }
+
+
+
+
+    /**
+     * @notice One manager's shared position.
+     * @param minSkinBps Minimum share of the position the manager always holds. Fixed for the Syndicate's life.
+     * @param publicTerms Terms for new followers (P27).
+     * @param totalShares Manager's and followers' shares; the position's liquidity is split pro-rata by them.
+     * @param idle0 Leftover dust owned pro-rata (P14).
+     * @param accGross0X128 Followers' gross fees per follower share, X128 (P20, P25).
+     * @param closePerShare0X128 Followers' principal per follower share at close, X128 (P22).
+     */
+    struct Syndicate {
+        address leader;
         bool open;
-        uint16 cutBps;
-        uint32 minRatioBps;
-        uint16 thresholdBps;
+        uint16 minSkinBps;
         int24 tickLower;
         int24 tickUpper;
         uint128 liquidity;
-        uint128 alexShares;
-        uint128 bobShares;
+        uint128 totalShares;
+        uint128 leaderShares;
         uint128 idle0;
         uint128 idle1;
+        PublicTerms publicTerms;
+        uint256 accGross0X128;
+        uint256 accGross1X128;
+        uint256 closePerShare0X128;
+        uint256 closePerShare1X128;
         PoolKey key;
+    }
+
+    /**
+     * @notice A follower's stake in a Syndicate.
+     * @param cutBps The fee this follower pays, locked at their first join (P25).
+     * @param debt0 Gross fees already accounted for: `shares × accGross0X128 / 2^128` at the last settlement.
+     */
+    struct Follower {
+        uint128 shares;
+        uint16 cutBps;
+        uint256 debt0;
+        uint256 debt1;
     }
 
     /// @dev Inputs to the shared swap-and-add path (a struct keeps the stack shallow).
     struct AddParams {
-        uint256 dealId;
+        uint256 syndicateId;
         uint256 amount0;
         uint256 amount1;
         int24 tickLower;
         int24 tickUpper;
         uint128 minLiquidity;
         Action action;
+        address actor;
+    }
+
+    /// @dev Scratch values for a join's pricing.
+    struct JoinScratch {
+        uint160 sqrtP;
+        uint256 valueBefore;
+        uint256 valueAdded;
+        uint128 liquidityAdded;
+        uint256 left0;
+        uint256 left1;
     }
 
     /// @dev Operations dispatched inside `unlockCallback`.
     enum Op {
-        MATCH,
+        OPEN,
+        JOIN,
         REBALANCE,
         POKE,
-        WITHDRAW,
+        LEAVE,
         CLOSE
     }
 
@@ -163,33 +211,39 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
     //////////////////////////////////////////////////////////////*/
 
     uint16 private constant BPS = 10_000;
+    uint256 private constant Q128 = 1 << 128;
     /// @dev Reference liquidity used to read a range's token mix.
     uint128 private constant UNIT_LIQUIDITY = 1e18;
 
     IPoolManager private immutable i_poolManager;
     SyndicateHook private immutable i_hook;
 
-    uint256 private s_nextOrderId = 1;
-    uint256 private s_nextDealId = 1;
-    mapping(uint256 orderId => Order order) internal s_orders;
-    mapping(uint256 dealId => Deal deal) internal s_deals;
+    /// @dev The account allowed to wire the order book (once).
+    address private immutable i_deployer;
+
+    /// @dev The SyndicateOrderBook, the only caller of `openFor` and `joinFor`. Set once.
+    address private s_orderBook;
+    uint256 private s_nextSyndicateId = 1;
+    mapping(uint256 syndicateId => Syndicate syndicate) internal s_syndicates;
+    mapping(uint256 syndicateId => mapping(address follower => Follower stake)) internal s_followers;
     mapping(address user => mapping(Currency currency => uint256 amount)) internal s_claimable;
 
     /*//////////////////////////////////////////////////////////////
                                 EVENTS
     //////////////////////////////////////////////////////////////*/
 
-    event OrderCreated(uint256 indexed orderId, address indexed alex, PoolId indexed poolId, bool deposit0, uint128 amount);
-    event OrderEdited(uint256 indexed orderId, uint32 version, Terms terms);
-    event OrderCancelled(uint256 indexed orderId);
-    event DealMatched(
-        uint256 indexed dealId, uint256 indexed orderId, address indexed bob, uint128 liquidity, uint128 alexShares, uint128 bobShares
+    event SyndicateOpened(
+        uint256 indexed syndicateId, address indexed leader, PoolId indexed poolId, uint16 minSkinBps, uint128 liquidity
     );
-    event DealRebalanced(uint256 indexed dealId, int24 tickLower, int24 tickUpper, uint128 liquidity);
-    event FeesSplit(uint256 indexed dealId, uint256 alex0, uint256 alex1, uint256 bob0, uint256 bob1);
-    event BobWithdrew(uint256 indexed dealId, uint128 shares);
-    event DealClosed(uint256 indexed dealId, Action reason);
+    event PublicTermsUpdated(uint256 indexed syndicateId, uint16 cutBps, uint128 minJoinValue);
+    event Joined(uint256 indexed syndicateId, address indexed user, uint128 shares, uint16 cutBps);
+    event Left(uint256 indexed syndicateId, address indexed user, uint128 shares);
+    event FollowerSettled(uint256 indexed syndicateId, address indexed follower, uint256 net0, uint256 net1);
+    event Rebalanced(uint256 indexed syndicateId, int24 tickLower, int24 tickUpper, uint128 liquidity);
+    event FeesDistributed(uint256 indexed syndicateId, uint256 fees0, uint256 fees1);
+    event SyndicateClosed(uint256 indexed syndicateId, Action reason);
     event Claimed(address indexed user, Currency indexed currency, uint256 amount);
+    event OrderBookSet(address indexed orderBook);
 
     /*//////////////////////////////////////////////////////////////
                                 MODIFIERS
@@ -197,6 +251,11 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
 
     modifier onlyPoolManager() {
         if (msg.sender != address(i_poolManager)) revert SyndicateRouter__NotPoolManager();
+        _;
+    }
+
+    modifier onlyOrderBook() {
+        if (msg.sender != s_orderBook) revert SyndicateRouter__NotOrderBook();
         _;
     }
 
@@ -211,169 +270,227 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
     constructor(IPoolManager poolManager, SyndicateHook hook) {
         i_poolManager = poolManager;
         i_hook = hook;
+        i_deployer = msg.sender;
     }
 
     /*//////////////////////////////////////////////////////////////
-                            EXTERNAL FUNCTIONS
+                    EXTERNAL FUNCTIONS: MANAGERS
     //////////////////////////////////////////////////////////////*/
 
     /**
-     * @notice Posts an order, escrowing one of the pool's two tokens (P15).
-     * @dev Amounts are in tokens: there is no oracle. The received amount is measured (fee-on-transfer safe).
+     * @notice A manager opens a Syndicate with his own capital and public terms for followers.
      * @param key A pool created with the SyndicateHook (ERC-20 pair).
-     * @param deposit0 True to escrow currency0, false for currency1.
-     * @param amount The amount to escrow.
-     * @param terms Alex's terms.
-     * @return orderId The new order's id.
+     * @param p The manager's capital, range, minimum skin, slippage limit and public terms.
+     * @return syndicateId The new Syndicate's id.
      */
-    function createOrder(PoolKey calldata key, bool deposit0, uint128 amount, Terms calldata terms)
+    function openSyndicate(PoolKey calldata key, OpenParams calldata p)
         external
         nonReentrant
-        returns (uint256 orderId)
+        returns (uint256 syndicateId)
     {
-        if (address(key.hooks) != address(i_hook)) revert SyndicateRouter__WrongHook();
-        if (key.currency0.isAddressZero()) revert SyndicateRouter__NativeCurrencyUnsupported();
-        if (amount == 0) revert SyndicateRouter__InvalidParams();
-        _validateTerms(terms);
-
-        uint128 received = _pull(deposit0 ? key.currency0 : key.currency1, msg.sender, amount);
-
-        orderId = s_nextOrderId++;
-        Order storage order = s_orders[orderId];
-        order.alex = msg.sender;
-        order.status = OrderStatus.OPEN;
-        order.deposit0 = deposit0;
-        order.amount = received;
-        order.terms = terms;
-        order.key = key;
-        emit OrderCreated(orderId, msg.sender, key.toId(), deposit0, received);
+        _validatePool(key);
+        uint128 a0 = _pull(key.currency0, msg.sender, p.amount0);
+        uint128 a1 = _pull(key.currency1, msg.sender, p.amount1);
+        syndicateId = _open(msg.sender, key, p, a0, a1);
     }
 
     /**
-     * @notice Replaces an open order's terms. Bumps `version`, so a match signed against the old terms reverts.
-     * @param orderId The order.
-     * @param terms The new terms.
+     * @notice Wires the SyndicateOrderBook. Callable once, by the deployer.
+     * @param orderBook The SyndicateOrderBook address.
      */
-    function editOrder(uint256 orderId, Terms calldata terms) external {
-        Order storage order = _openOrder(orderId);
-        if (order.alex != msg.sender) revert SyndicateRouter__NotAlex();
-        _validateTerms(terms);
-        order.terms = terms;
-        order.version++;
-        emit OrderEdited(orderId, order.version, terms);
+    function setOrderBook(address orderBook) external {
+        if (msg.sender != i_deployer) revert SyndicateRouter__NotDeployer();
+        if (orderBook == address(0)) revert SyndicateRouter__ZeroAddress();
+        if (s_orderBook != address(0)) revert SyndicateRouter__OrderBookAlreadySet();
+        s_orderBook = orderBook;
+        emit OrderBookSet(orderBook);
     }
 
     /**
-     * @notice Cancels an open order and refunds the escrow.
-     * @param orderId The order.
+     * @notice Order book only: opens a Syndicate for `leader`, who filled an order (P29). The order book has already
+     * checked every order term and transferred the leader's capital to this contract.
+     * @param leader The manager filling the order.
+     * @param key The order's pool.
+     * @param p The manager's range, minimum skin, slippage limit and public terms.
+     * @param amount0 currency0 received from the manager.
+     * @param amount1 currency1 received from the manager.
+     * @return syndicateId The new Syndicate's id.
      */
-    function cancelOrder(uint256 orderId) external nonReentrant {
-        Order storage order = _openOrder(orderId);
-        if (order.alex != msg.sender) revert SyndicateRouter__NotAlex();
-        order.status = OrderStatus.CANCELLED;
-        Currency currency = order.deposit0 ? order.key.currency0 : order.key.currency1;
-        IERC20(Currency.unwrap(currency)).safeTransfer(msg.sender, order.amount);
-        emit OrderCancelled(orderId);
+    function openFor(address leader, PoolKey calldata key, OpenParams calldata p, uint128 amount0, uint128 amount1)
+        external
+        onlyOrderBook
+        nonReentrant
+        returns (uint256 syndicateId)
+    {
+        _validatePool(key);
+        syndicateId = _open(leader, key, p, amount0, amount1);
     }
 
     /**
-     * @notice Matches an order with Bob's own capital, in one transaction (P15): values both deposits at the
-     * block-start price, checks Alex's ratio and liquidity floor, swaps to the range's token mix in the same pool,
-     * and adds one shared position. Shares follow the value each party contributed.
-     * @param orderId The order.
-     * @param expectedVersion The order version Bob saw; reverts if Alex edited it since (P16).
-     * @param bobAmount0 Bob's currency0 contribution.
-     * @param bobAmount1 Bob's currency1 contribution.
-     * @param tickLower The range's lower tick.
-     * @param tickUpper The range's upper tick.
-     * @param minLiquidity Bob's slippage limit: the minimum liquidity the position must get.
-     * @return dealId The new deal's id.
+     * @notice Order book only: adds an order's escrow to a Syndicate, with the order's owner as follower at the
+     * order's own fee (P25, P29). The order book has already transferred the escrow to this contract.
+     * @param syndicateId The Syndicate (just opened by `openFor`).
+     * @param follower The order's owner.
+     * @param amount0 currency0 received from the escrow.
+     * @param amount1 currency1 received from the escrow.
+     * @param cutBps The order's fee, locked for this follower.
+     * @return shares The shares minted.
      */
-    function matchOrder(
-        uint256 orderId,
-        uint32 expectedVersion,
-        uint128 bobAmount0,
-        uint128 bobAmount1,
-        int24 tickLower,
-        int24 tickUpper,
-        uint128 minLiquidity
-    ) external nonReentrant returns (uint256 dealId) {
-        Order storage order = _openOrder(orderId);
-        if (order.version != expectedVersion) revert SyndicateRouter__OrderVersionChanged(expectedVersion, order.version);
-        if (tickLower >= tickUpper) revert SyndicateRouter__InvalidParams();
-
-        (uint256 total0, uint256 total1, uint256 alexValue, uint256 bobValue) =
-            _collectAndValue(order, bobAmount0, bobAmount1);
-
-        order.status = OrderStatus.MATCHED;
-        dealId = _openDealFromOrder(order, tickLower, tickUpper);
-
-        bytes memory result = i_poolManager.unlock(abi.encode(Op.MATCH, dealId, abi.encode(total0, total1, minLiquidity)));
-        _finalizeMatch(dealId, orderId, result, alexValue, bobValue);
+    function joinFor(uint256 syndicateId, address follower, uint128 amount0, uint128 amount1, uint16 cutBps)
+        external
+        onlyOrderBook
+        nonReentrant
+        returns (uint128 shares)
+    {
+        Syndicate storage s = _openSyndicate(syndicateId);
+        shares = _join(syndicateId, follower, amount0, amount1, 0, cutBps, _blockStartPrice(s));
     }
 
+
     /**
-     * @notice Moves the deal to a new range (P5, P14): remove, collect and split fees, swap to the new mix, add.
-     * @dev The hook enforces the caps Bob can't override (P13): range contains the price, cooldown, price close to
-     * the block-start price.
-     * @param dealId The deal.
-     * @param tickLower The new range's lower tick.
-     * @param tickUpper The new range's upper tick.
-     * @param minLiquidity Bob's slippage limit.
+     * @notice Updates the terms for new followers (P27). Existing followers keep the fee they joined with.
+     * @param syndicateId The Syndicate.
+     * @param publicTerms The new public fee and minimum join value.
      */
-    function rebalance(uint256 dealId, int24 tickLower, int24 tickUpper, uint128 minLiquidity) external nonReentrant {
-        Deal storage deal = _openDeal(dealId);
-        if (deal.bob != msg.sender) revert SyndicateRouter__NotBob();
-        if (tickLower >= tickUpper) revert SyndicateRouter__InvalidParams();
-        i_poolManager.unlock(abi.encode(Op.REBALANCE, dealId, abi.encode(tickLower, tickUpper, minLiquidity)));
+    function setPublicTerms(uint256 syndicateId, PublicTerms calldata publicTerms) external {
+        Syndicate storage s = _openSyndicate(syndicateId);
+        if (s.leader != msg.sender) revert SyndicateRouter__NotLeader();
+        if (publicTerms.cutBps > BPS) revert SyndicateRouter__InvalidParams();
+        s.publicTerms = publicTerms;
+        emit PublicTermsUpdated(syndicateId, publicTerms.cutBps, publicTerms.minJoinValue);
     }
 
     /**
-     * @notice Collects the deal's accrued fees and splits them into claimable balances. Anyone may call.
-     * @param dealId The deal.
-     */
-    function collectFees(uint256 dealId) external nonReentrant {
-        _openDeal(dealId);
-        i_poolManager.unlock(abi.encode(Op.POKE, dealId, bytes("")));
-    }
-
-    /**
-     * @notice Bob withdraws some of his shares. If that would break Alex's safety threshold, the whole deal is
-     * closed instead and both parties are paid out (Rule 2, P9): Bob's own withdrawal is the trigger.
-     * @param dealId The deal.
+     * @notice The manager withdraws some of his shares. If that would leave him below his minimum skin, the whole
+     * Syndicate is closed instead and every follower is paid out (Rule 2, P21): his own withdrawal is the trigger.
+     * @param syndicateId The Syndicate.
      * @param shares The shares to withdraw.
      */
-    function bobWithdraw(uint256 dealId, uint128 shares) external nonReentrant {
-        Deal storage deal = _openDeal(dealId);
-        if (deal.bob != msg.sender) revert SyndicateRouter__NotBob();
-        if (shares == 0 || shares > deal.bobShares) revert SyndicateRouter__InvalidParams();
+    function leaderWithdraw(uint256 syndicateId, uint128 shares) external nonReentrant {
+        Syndicate storage s = _openSyndicate(syndicateId);
+        if (s.leader != msg.sender) revert SyndicateRouter__NotLeader();
+        if (shares == 0 || shares > s.leaderShares) revert SyndicateRouter__InsufficientShares(shares, s.leaderShares);
 
-        if (_meetsThreshold(deal.bobShares - shares, deal.alexShares, deal.minRatioBps, deal.thresholdBps)) {
-            i_poolManager.unlock(abi.encode(Op.WITHDRAW, dealId, abi.encode(shares)));
-            emit BobWithdrew(dealId, shares);
+        uint256 leaderAfter = s.leaderShares - shares;
+        uint256 totalAfter = s.totalShares - shares;
+        if (totalAfter == 0) {
+            _closeSyndicate(syndicateId, Action.CLOSE_LEADER);
+        } else if (leaderAfter * BPS >= totalAfter * s.minSkinBps) {
+            (uint256 out0, uint256 out1, uint128 liquidityOut) = _removeShares(s, syndicateId, shares, msg.sender);
+            _credit(msg.sender, s.key.currency0, out0);
+            _credit(msg.sender, s.key.currency1, out1);
+            s.leaderShares -= shares;
+            s.totalShares -= shares;
+            s.liquidity -= liquidityOut;
+            emit Left(syndicateId, msg.sender, shares);
         } else {
-            i_poolManager.unlock(abi.encode(Op.CLOSE, dealId, abi.encode(Action.CLOSE_AUTO_EXIT)));
+            _closeSyndicate(syndicateId, Action.CLOSE_AUTO_EXIT);
         }
     }
 
     /**
-     * @notice Bob ends the deal voluntarily; both parties are paid out.
-     * @param dealId The deal.
+     * @notice The manager closes the Syndicate; he is paid out now, followers collect theirs with `leave` (P22).
+     * @param syndicateId The Syndicate.
      */
-    function bobClose(uint256 dealId) external nonReentrant {
-        Deal storage deal = _openDeal(dealId);
-        if (deal.bob != msg.sender) revert SyndicateRouter__NotBob();
-        i_poolManager.unlock(abi.encode(Op.CLOSE, dealId, abi.encode(Action.CLOSE_BOB)));
+    function leaderClose(uint256 syndicateId) external nonReentrant {
+        Syndicate storage s = _openSyndicate(syndicateId);
+        if (s.leader != msg.sender) revert SyndicateRouter__NotLeader();
+        _closeSyndicate(syndicateId, Action.CLOSE_LEADER);
     }
 
     /**
-     * @notice Alex's unconditional exit (Rule 3): the deal closes and both parties are paid out.
-     * @param dealId The deal.
+     * @notice Moves the Syndicate to a new range (P5, P14): remove, collect and distribute fees, swap to the new
+     * mix, add. The hook enforces the caps the manager can't override (P13).
+     * @param syndicateId The Syndicate.
+     * @param tickLower The new range's lower tick.
+     * @param tickUpper The new range's upper tick.
+     * @param minLiquidity Slippage limit.
      */
-    function alexExit(uint256 dealId) external nonReentrant {
-        Deal storage deal = _openDeal(dealId);
-        if (deal.alex != msg.sender) revert SyndicateRouter__NotAlex();
-        i_poolManager.unlock(abi.encode(Op.CLOSE, dealId, abi.encode(Action.CLOSE_ALEX_EXIT)));
+    function rebalance(uint256 syndicateId, int24 tickLower, int24 tickUpper, uint128 minLiquidity)
+        external
+        nonReentrant
+    {
+        Syndicate storage s = _openSyndicate(syndicateId);
+        if (s.leader != msg.sender) revert SyndicateRouter__NotLeader();
+        if (tickLower >= tickUpper) revert SyndicateRouter__InvalidParams();
+        i_poolManager.unlock(abi.encode(Op.REBALANCE, syndicateId, abi.encode(tickLower, tickUpper, minLiquidity)));
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                    EXTERNAL FUNCTIONS: FOLLOWERS
+    //////////////////////////////////////////////////////////////*/
+
+    /**
+     * @notice Joins a Syndicate on its public terms (or, for its manager, adds capital). Shares are minted for the
+     * value actually added, at the block-start price (P19). A follower's fee is locked at their first join (P25).
+     * @param syndicateId The Syndicate.
+     * @param p Amounts, slippage limit and the highest public fee accepted.
+     * @return shares The shares minted.
+     */
+    function join(uint256 syndicateId, JoinParams calldata p) external nonReentrant returns (uint128 shares) {
+        (uint128 a0, uint128 a1, uint16 cut, uint160 sqrtP) = _prepareJoin(syndicateId, p);
+        shares = _join(syndicateId, msg.sender, a0, a1, p.minShares, cut, sqrtP);
+    }
+
+    /**
+     * @notice A follower leaves, fully or partly, at any time (Rule 3). Works on open Syndicates (removes their
+     * share of the position) and closed ones (collects their per-share payout, P22). Pending fees are settled too.
+     * @param syndicateId The Syndicate.
+     * @param shares The shares to redeem.
+     */
+    function leave(uint256 syndicateId, uint128 shares) external nonReentrant {
+        Syndicate storage s = s_syndicates[syndicateId];
+        Follower storage f = s_followers[syndicateId][msg.sender];
+        if (shares == 0 || shares > f.shares) revert SyndicateRouter__InsufficientShares(shares, f.shares);
+
+        if (!s.open) {
+            _settleFollower(s, syndicateId, f, msg.sender);
+            _credit(msg.sender, s.key.currency0, FullMath.mulDiv(shares, s.closePerShare0X128, Q128));
+            _credit(msg.sender, s.key.currency1, FullMath.mulDiv(shares, s.closePerShare1X128, Q128));
+            f.shares -= shares;
+            _resetDebt(s, f);
+            emit Left(syndicateId, msg.sender, shares);
+            return;
+        }
+
+        (uint256 out0, uint256 out1, uint128 liquidityOut) = _removeShares(s, syndicateId, shares, msg.sender);
+        _settleFollower(s, syndicateId, f, msg.sender); // fees realized by the removal are already in the accumulator
+        _credit(msg.sender, s.key.currency0, out0);
+        _credit(msg.sender, s.key.currency1, out1);
+        f.shares -= shares;
+        _resetDebt(s, f);
+        s.totalShares -= shares;
+        s.liquidity -= liquidityOut;
+        emit Left(syndicateId, msg.sender, shares);
+    }
+
+
+
+
+    /*//////////////////////////////////////////////////////////////
+                    EXTERNAL FUNCTIONS: ANYONE
+    //////////////////////////////////////////////////////////////*/
+
+    /**
+     * @notice Collects the Syndicate's accrued fees and distributes them (P20). Anyone may call.
+     * @param syndicateId The Syndicate.
+     */
+    function collectFees(uint256 syndicateId) external nonReentrant {
+        _openSyndicate(syndicateId);
+        i_poolManager.unlock(abi.encode(Op.POKE, syndicateId, bytes("")));
+    }
+
+    /**
+     * @notice Settles a follower's accrued fees: their net to them, their fee to the manager (P25). Anyone may call
+     * (e.g. the manager, to collect his fee from a follower who hasn't acted in a while).
+     * @param syndicateId The Syndicate.
+     * @param follower The follower.
+     */
+    function settleFor(uint256 syndicateId, address follower) external nonReentrant {
+        Syndicate storage s = s_syndicates[syndicateId];
+        Follower storage f = s_followers[syndicateId][follower];
+        _settleFollower(s, syndicateId, f, follower);
+        _resetDebt(s, f);
     }
 
     /**
@@ -392,56 +509,42 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
     /**
      * @notice PoolManager callback. Runs the requested operation, then settles the net token movement.
      * @dev Only reachable through this contract's own `unlock` calls.
-     * @param data abi.encode(Op, dealId, args).
+     * @param data abi.encode(Op, syndicateId, args).
      * @return result Operation-specific return data.
      */
     function unlockCallback(bytes calldata data) external onlyPoolManager returns (bytes memory result) {
-        (Op op, uint256 dealId, bytes memory args) = abi.decode(data, (Op, uint256, bytes));
-        Deal storage deal = s_deals[dealId];
+        (Op op, uint256 syndicateId, bytes memory args) = abi.decode(data, (Op, uint256, bytes));
+        Syndicate storage s = s_syndicates[syndicateId];
 
-        if (op == Op.MATCH) {
+        if (op == Op.OPEN || op == Op.JOIN) {
             AddParams memory p;
-            (p.amount0, p.amount1, p.minLiquidity) = abi.decode(args, (uint256, uint256, uint128));
-            (p.dealId, p.tickLower, p.tickUpper, p.action) = (dealId, deal.tickLower, deal.tickUpper, Action.MATCH);
-            (uint128 liquidity, uint256 left0, uint256 left1) = _swapToMixAndAdd(deal, p);
+            p.syndicateId = syndicateId;
+            p.tickLower = s.tickLower;
+            p.tickUpper = s.tickUpper;
+            if (op == Op.OPEN) {
+                (p.amount0, p.amount1, p.minLiquidity) = abi.decode(args, (uint256, uint256, uint128));
+                (p.action, p.actor) = (Action.OPEN, s.leader);
+            } else {
+                (p.amount0, p.amount1, p.actor) = abi.decode(args, (uint256, uint256, address));
+                p.action = Action.JOIN;
+                _removeAndDistribute(s, syndicateId, 0, Action.POKE, s.leader); // fees at the old shares first
+            }
+            (uint128 liquidity, uint256 left0, uint256 left1) = _swapToMixAndAdd(s, p);
             result = abi.encode(liquidity, left0, left1);
         } else if (op == Op.REBALANCE) {
-            AddParams memory p;
-            (p.tickLower, p.tickUpper, p.minLiquidity) = abi.decode(args, (int24, int24, uint128));
-            (p.dealId, p.action) = (dealId, Action.REBALANCE_ADD);
-            (p.amount0, p.amount1) = _removeAndSplitFees(deal, dealId, deal.liquidity, Action.REBALANCE_REMOVE);
-            p.amount0 += deal.idle0;
-            p.amount1 += deal.idle1;
-            (uint128 liquidity, uint256 left0, uint256 left1) = _swapToMixAndAdd(deal, p);
-            deal.tickLower = p.tickLower;
-            deal.tickUpper = p.tickUpper;
-            deal.liquidity = liquidity;
-            deal.idle0 = uint128(left0);
-            deal.idle1 = uint128(left1);
-            emit DealRebalanced(dealId, p.tickLower, p.tickUpper, liquidity);
+            _rebalance(s, syndicateId, args);
         } else if (op == Op.POKE) {
-            _removeAndSplitFees(deal, dealId, 0, Action.POKE);
-        } else if (op == Op.WITHDRAW) {
-            uint128 shares = abi.decode(args, (uint128));
-            uint128 liquidityOut =
-                uint128(FullMath.mulDiv(deal.liquidity, shares, uint256(deal.alexShares) + deal.bobShares));
-            (uint256 p0, uint256 p1) = _removeAndSplitFees(deal, dealId, liquidityOut, Action.WITHDRAW);
-            s_claimable[deal.bob][deal.key.currency0] += p0;
-            s_claimable[deal.bob][deal.key.currency1] += p1;
-            deal.liquidity -= liquidityOut;
-            deal.bobShares -= shares;
+            _removeAndDistribute(s, syndicateId, 0, Action.POKE, s.leader);
+        } else if (op == Op.LEAVE) {
+            (uint128 liquidityOut, address actor) = abi.decode(args, (uint128, address));
+            (uint256 p0, uint256 p1) = _removeAndDistribute(s, syndicateId, liquidityOut, Action.LEAVE, actor);
+            result = abi.encode(p0, p1);
         } else {
-            Action reason = abi.decode(args, (Action));
-            (uint256 p0, uint256 p1) = _removeAndSplitFees(deal, dealId, deal.liquidity, reason);
-            _payOutPrincipal(deal, p0 + deal.idle0, p1 + deal.idle1);
-            deal.liquidity = 0;
-            deal.idle0 = 0;
-            deal.idle1 = 0;
-            deal.open = false;
-            emit DealClosed(dealId, reason);
+            _close(s, syndicateId, abi.decode(args, (Action)));
         }
 
-        _settleAll(deal.key);
+        _settle(s.key.currency0);
+        _settle(s.key.currency1);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -449,105 +552,239 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
     //////////////////////////////////////////////////////////////*/
 
     /**
-     * @dev Pulls Bob's tokens and values both deposits at the hook's block-start snapshot (P10, P15); checks Alex's
-     * liquidity floor and minimum ratio.
-     * @return total0 Combined currency0 for the position.
-     * @return total1 Combined currency1 for the position.
-     * @return alexValue Alex's deposit in token1 units.
-     * @return bobValue Bob's deposit in token1 units.
+     * @dev Pulls the caller's tokens. For a follower: the public fee must not exceed their limit (P27) and the deposit
+     * must meet the minimum join, valued at the block-start price. Returns the amounts received and the fee to lock.
+     * The manager topping up is exempt.
      */
-    function _collectAndValue(Order storage order, uint128 bobAmount0, uint128 bobAmount1)
+    function _prepareJoin(uint256 syndicateId, JoinParams calldata p)
         internal
-        returns (uint256 total0, uint256 total1, uint256 alexValue, uint256 bobValue)
+        returns (uint128 received0, uint128 received1, uint16 cut, uint160 sqrtP)
     {
-        PoolKey memory key = order.key;
-        bobAmount0 = _pull(key.currency0, msg.sender, bobAmount0);
-        bobAmount1 = _pull(key.currency1, msg.sender, bobAmount1);
-        uint256 alex0 = order.deposit0 ? order.amount : 0;
-        uint256 alex1 = order.deposit0 ? 0 : order.amount;
-
-        SyndicateHook.Snapshot memory snap = i_hook.snapshot(key);
-        if (snap.liquidity < order.terms.minPoolLiquidity) {
-            revert SyndicateRouter__PoolLiquidityTooLow(snap.liquidity, order.terms.minPoolLiquidity);
-        }
-        alexValue = PriceMath.valueInToken1(alex0, alex1, snap.sqrtPriceX96);
-        bobValue = PriceMath.valueInToken1(bobAmount0, bobAmount1, snap.sqrtPriceX96);
-        uint256 required = FullMath.mulDiv(alexValue, order.terms.minRatioBps, BPS);
-        if (bobValue < required || alexValue == 0) revert SyndicateRouter__RatioTooLow(bobValue, required);
-
-        total0 = alex0 + bobAmount0;
-        total1 = alex1 + bobAmount1;
+        Syndicate storage s = _openSyndicate(syndicateId);
+        received0 = _pull(s.key.currency0, msg.sender, p.amount0);
+        received1 = _pull(s.key.currency1, msg.sender, p.amount1);
+        sqrtP = _blockStartPrice(s);
+        if (msg.sender == s.leader) return (received0, received1, 0, sqrtP);
+        PublicTerms memory terms = s.publicTerms;
+        if (terms.cutBps > p.maxCutBps) revert SyndicateRouter__FeeAboveLimit(terms.cutBps, p.maxCutBps);
+        uint256 value = PriceMath.valueInToken1(received0, received1, sqrtP);
+        if (value < terms.minJoinValue) revert SyndicateRouter__BelowMinimumJoin(value, terms.minJoinValue);
+        cut = terms.cutBps;
     }
 
-    /// @dev Creates the deal from the order; the order's terms are locked into the deal.
-    function _openDealFromOrder(Order storage order, int24 tickLower, int24 tickUpper) internal returns (uint256 dealId) {
-        dealId = s_nextDealId++;
-        Deal storage deal = s_deals[dealId];
-        deal.alex = order.alex;
-        deal.bob = msg.sender;
-        deal.open = true;
-        deal.cutBps = order.terms.cutBps;
-        deal.minRatioBps = order.terms.minRatioBps;
-        deal.thresholdBps = order.terms.thresholdBps;
-        deal.tickLower = tickLower;
-        deal.tickUpper = tickUpper;
-        deal.key = order.key;
-    }
 
-    /// @dev Records liquidity, shares (by value contributed, so swap costs are shared pro-rata) and leftover dust.
-    function _finalizeMatch(uint256 dealId, uint256 orderId, bytes memory result, uint256 alexValue, uint256 bobValue)
+    /// @dev Creates a Syndicate from the manager's (already pulled) capital and adds its first liquidity.
+    function _open(address leader, PoolKey memory key, OpenParams calldata p, uint128 amount0, uint128 amount1)
         internal
+        returns (uint256 syndicateId)
     {
-        (uint128 liquidity, uint256 left0, uint256 left1) = abi.decode(result, (uint128, uint256, uint256));
-        uint128 alexShares = uint128(FullMath.mulDiv(liquidity, alexValue, alexValue + bobValue));
-        Deal storage deal = s_deals[dealId];
-        deal.liquidity = liquidity;
-        deal.alexShares = alexShares;
-        deal.bobShares = liquidity - alexShares;
-        deal.idle0 = uint128(left0);
-        deal.idle1 = uint128(left1);
-        emit DealMatched(dealId, orderId, msg.sender, liquidity, alexShares, liquidity - alexShares);
+        if (
+            p.minSkinBps == 0 || p.minSkinBps > BPS || p.publicTerms.cutBps > BPS || p.tickLower >= p.tickUpper
+                || (amount0 == 0 && amount1 == 0)
+        ) revert SyndicateRouter__InvalidParams();
+
+        syndicateId = s_nextSyndicateId++;
+        Syndicate storage s = s_syndicates[syndicateId];
+        s.leader = leader;
+        s.open = true;
+        s.minSkinBps = p.minSkinBps;
+        s.tickLower = p.tickLower;
+        s.tickUpper = p.tickUpper;
+        s.publicTerms.cutBps = p.publicTerms.cutBps;
+        s.publicTerms.minJoinValue = p.publicTerms.minJoinValue;
+        s.key = key;
+
+        (uint128 liquidity, uint256 left0, uint256 left1) = abi.decode(
+            i_poolManager.unlock(abi.encode(Op.OPEN, syndicateId, abi.encode(amount0, amount1, p.minLiquidity))),
+            (uint128, uint256, uint256)
+        );
+        s.liquidity = liquidity;
+        s.totalShares = liquidity;
+        s.leaderShares = liquidity;
+        s.idle0 = uint128(left0);
+        s.idle1 = uint128(left1);
+        emit SyndicateOpened(syndicateId, leader, key.toId(), p.minSkinBps, liquidity);
+        emit PublicTermsUpdated(syndicateId, p.publicTerms.cutBps, p.publicTerms.minJoinValue);
     }
 
     /**
-     * @dev Removes `liquidity` from the deal's position (0 = poke), splits the realized fees (P1, P4) and returns
-     * the principal. Runs inside `unlock`.
+     * @dev Adds `user`'s (already received) tokens to the Syndicate. Shares for the value actually added (P19);
+     * followers can't push the manager below his minimum skin (P21); a new follower's fee is locked to `cutBps`.
      */
-    function _removeAndSplitFees(Deal storage deal, uint256 dealId, uint128 liquidity, Action action)
-        internal
-        returns (uint256 principal0, uint256 principal1)
-    {
-        (BalanceDelta callerDelta, BalanceDelta fees) = i_poolManager.modifyLiquidity(
-            deal.key,
-            ModifyLiquidityParams({
-                tickLower: deal.tickLower,
-                tickUpper: deal.tickUpper,
-                liquidityDelta: -int256(uint256(liquidity)),
-                salt: bytes32(dealId)
-            }),
-            SyndicateHookData.encode(action, dealId, deal.bob)
+    function _join(
+        uint256 syndicateId,
+        address user,
+        uint128 amount0,
+        uint128 amount1,
+        uint128 minShares,
+        uint16 cutBps,
+        uint160 sqrtP
+    ) internal returns (uint128 shares) {
+        if (amount0 == 0 && amount1 == 0) revert SyndicateRouter__InvalidParams();
+        Syndicate storage s = s_syndicates[syndicateId];
+        shares = _addAndPrice(s, syndicateId, user, amount0, amount1, sqrtP);
+        if (shares == 0 || shares < minShares) revert SyndicateRouter__SharesBelowMinimum(shares, minShares);
+        _creditShares(s, syndicateId, user, shares, cutBps);
+    }
+
+    /**
+     * @dev Adds the tokens to the position (collecting earlier fees for the existing holders first) and returns the
+     * shares they're worth: `totalShares × valueAdded / valueBefore`, both at the block-start price (P19).
+     */
+    function _addAndPrice(
+        Syndicate storage s,
+        uint256 syndicateId,
+        address user,
+        uint128 amount0,
+        uint128 amount1,
+        uint160 sqrtP
+    ) internal returns (uint128 shares) {
+        // Intermediate values live in memory, not on the stack (keeps the IR stack shallow).
+        JoinScratch memory j;
+        j.sqrtP = sqrtP;
+        j.valueBefore = _positionValue(s, s.liquidity, s.idle0, s.idle1, j.sqrtP);
+
+        (j.liquidityAdded, j.left0, j.left1) = abi.decode(
+            i_poolManager.unlock(abi.encode(Op.JOIN, syndicateId, abi.encode(amount0, amount1, user))),
+            (uint128, uint256, uint256)
         );
-        _splitFees(deal, dealId, uint256(int256(fees.amount0())), uint256(int256(fees.amount1())));
+        j.valueAdded = _positionValue(s, j.liquidityAdded, j.left0, j.left1, j.sqrtP);
+        shares = uint128(FullMath.mulDiv(s.totalShares, j.valueAdded, j.valueBefore));
+        s.liquidity += j.liquidityAdded;
+        s.idle0 += uint128(j.left0);
+        s.idle1 += uint128(j.left1);
+    }
+
+    /// @dev Credits new shares to the manager, or to a follower (capacity check, fee locked at first join, P21, P25).
+    function _creditShares(Syndicate storage s, uint256 syndicateId, address user, uint128 shares, uint16 cutBps)
+        internal
+    {
+        if (user == s.leader) {
+            s.leaderShares += shares;
+            s.totalShares += shares;
+            emit Joined(syndicateId, user, shares, 0);
+            return;
+        }
+        uint256 totalAfter = uint256(s.totalShares) + shares;
+        if (uint256(s.leaderShares) * BPS < totalAfter * s.minSkinBps) {
+            revert SyndicateRouter__CapacityReached(s.leaderShares, totalAfter, s.minSkinBps);
+        }
+        Follower storage f = s_followers[syndicateId][user];
+        if (f.shares == 0) f.cutBps = cutBps; // locked at first join; top-ups keep it
+        else _settleFollower(s, syndicateId, f, user);
+        f.shares += shares;
+        _resetDebt(s, f);
+        s.totalShares += shares;
+        emit Joined(syndicateId, user, shares, f.cutBps);
+    }
+
+    /**
+     * @dev Removes `shares`' slice of the position and of the idle dust. Returns the tokens out (principal + dust)
+     * and the liquidity removed. Fees realized by the removal are distributed at the old shares.
+     */
+    function _removeShares(Syndicate storage s, uint256 syndicateId, uint128 shares, address actor)
+        internal
+        returns (uint256 out0, uint256 out1, uint128 liquidityOut)
+    {
+        liquidityOut = uint128(FullMath.mulDiv(s.liquidity, shares, s.totalShares));
+        uint128 idleOut0 = uint128(FullMath.mulDiv(s.idle0, shares, s.totalShares));
+        uint128 idleOut1 = uint128(FullMath.mulDiv(s.idle1, shares, s.totalShares));
+        (out0, out1) = abi.decode(
+            i_poolManager.unlock(abi.encode(Op.LEAVE, syndicateId, abi.encode(liquidityOut, actor))), (uint256, uint256)
+        );
+        s.idle0 -= idleOut0;
+        s.idle1 -= idleOut1;
+        out0 += idleOut0;
+        out1 += idleOut1;
+    }
+
+    function _closeSyndicate(uint256 syndicateId, Action reason) internal {
+        i_poolManager.unlock(abi.encode(Op.CLOSE, syndicateId, abi.encode(reason)));
+    }
+
+    /// @dev Inside unlock: remove all, distribute fees, pay the manager his share, store followers' per-share payout.
+    function _close(Syndicate storage s, uint256 syndicateId, Action reason) internal {
+        (uint256 p0, uint256 p1) = _removeAndDistribute(s, syndicateId, s.liquidity, reason, s.leader);
+        p0 += s.idle0;
+        p1 += s.idle1;
+
+        uint256 followerShares = s.totalShares - s.leaderShares;
+        uint256 leader0 = FullMath.mulDiv(p0, s.leaderShares, s.totalShares);
+        uint256 leader1 = FullMath.mulDiv(p1, s.leaderShares, s.totalShares);
+        _credit(s.leader, s.key.currency0, leader0);
+        _credit(s.leader, s.key.currency1, leader1);
+        if (followerShares > 0) {
+            s.closePerShare0X128 = FullMath.mulDiv(p0 - leader0, Q128, followerShares);
+            s.closePerShare1X128 = FullMath.mulDiv(p1 - leader1, Q128, followerShares);
+        }
+
+        s.open = false;
+        s.liquidity = 0;
+        s.idle0 = 0;
+        s.idle1 = 0;
+        emit SyndicateClosed(syndicateId, reason);
+    }
+
+    /// @dev Inside unlock: leave the old range, then the shared swap-and-add path into the new one.
+    function _rebalance(Syndicate storage s, uint256 syndicateId, bytes memory args) internal {
+        AddParams memory p;
+        (p.tickLower, p.tickUpper, p.minLiquidity) = abi.decode(args, (int24, int24, uint128));
+        (p.syndicateId, p.action, p.actor) = (syndicateId, Action.REBALANCE_ADD, s.leader);
+        (p.amount0, p.amount1) =
+            _removeAndDistribute(s, syndicateId, s.liquidity, Action.REBALANCE_REMOVE, s.leader);
+        p.amount0 += s.idle0;
+        p.amount1 += s.idle1;
+        (uint128 liquidity, uint256 left0, uint256 left1) = _swapToMixAndAdd(s, p);
+        s.tickLower = p.tickLower;
+        s.tickUpper = p.tickUpper;
+        s.liquidity = liquidity;
+        s.idle0 = uint128(left0);
+        s.idle1 = uint128(left1);
+        emit Rebalanced(syndicateId, p.tickLower, p.tickUpper, liquidity);
+    }
+
+    /**
+     * @dev Inside unlock: removes `liquidity` from the position (0 = poke), distributes the realized fees (P20) and
+     * returns the principal.
+     */
+    function _removeAndDistribute(
+        Syndicate storage s,
+        uint256 syndicateId,
+        uint128 liquidity,
+        Action action,
+        address actor
+    ) internal returns (uint256 principal0, uint256 principal1) {
+        (BalanceDelta callerDelta, BalanceDelta fees) = i_poolManager.modifyLiquidity(
+            s.key,
+            ModifyLiquidityParams({
+                tickLower: s.tickLower,
+                tickUpper: s.tickUpper,
+                liquidityDelta: -int256(uint256(liquidity)),
+                salt: bytes32(syndicateId)
+            }),
+            SyndicateHookData.encode(action, syndicateId, actor)
+        );
+        _distributeFees(s, syndicateId, uint256(int256(fees.amount0())), uint256(int256(fees.amount1())));
         principal0 = uint256(int256(callerDelta.amount0() - fees.amount0()));
         principal1 = uint256(int256(callerDelta.amount1() - fees.amount1()));
     }
 
     /**
-     * @dev The shared "swap to the range's mix, then add" path for match and rebalance (P14, P15). Runs inside
-     * `unlock`.
+     * @dev The shared "swap to the range's mix, then add" path for open, join and rebalance (P14, P15, P19).
+     * Runs inside `unlock`.
      * @return liquidity The liquidity added.
      * @return left0 Leftover currency0 (dust).
      * @return left1 Leftover currency1 (dust).
      */
-    function _swapToMixAndAdd(Deal storage deal, AddParams memory p)
+    function _swapToMixAndAdd(Syndicate storage s, AddParams memory p)
         internal
         returns (uint128 liquidity, uint256 left0, uint256 left1)
     {
-        PoolKey memory key = deal.key;
+        PoolKey memory key = s.key;
         uint160 sqrtA = TickMath.getSqrtPriceAtTick(p.tickLower);
         uint160 sqrtB = TickMath.getSqrtPriceAtTick(p.tickUpper);
 
-        _swapToMix(key, deal.bob, p, sqrtA, sqrtB);
+        _swapToMix(key, p, sqrtA, sqrtB);
 
         (uint160 sqrtP,,,) = i_poolManager.getSlot0(key.toId());
         liquidity = LiquidityAmounts.getLiquidityForAmounts(sqrtP, sqrtA, sqrtB, p.amount0, p.amount1);
@@ -555,22 +792,25 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
             revert SyndicateRouter__InsufficientLiquidity(liquidity, p.minLiquidity);
         }
 
-        (BalanceDelta callerDelta,) = i_poolManager.modifyLiquidity(
+        (BalanceDelta callerDelta, BalanceDelta fees) = i_poolManager.modifyLiquidity(
             key,
             ModifyLiquidityParams({
                 tickLower: p.tickLower,
                 tickUpper: p.tickUpper,
                 liquidityDelta: int256(uint256(liquidity)),
-                salt: bytes32(p.dealId)
+                salt: bytes32(p.syndicateId)
             }),
-            SyndicateHookData.encode(p.action, p.dealId, deal.bob)
+            SyndicateHookData.encode(p.action, p.syndicateId, p.actor)
         );
-        left0 = _applyDelta(p.amount0, callerDelta.amount0());
-        left1 = _applyDelta(p.amount1, callerDelta.amount1());
+        // On a join, the joiner's own swap earned the existing position fees, realized by this add. They belong
+        // to the holders before the join (shares haven't changed yet), never to the joiner's leftover.
+        _distributeFees(s, p.syndicateId, uint256(int256(fees.amount0())), uint256(int256(fees.amount1())));
+        left0 = _applyDelta(p.amount0, callerDelta.amount0() - fees.amount0());
+        left1 = _applyDelta(p.amount1, callerDelta.amount1() - fees.amount1());
     }
 
-    /// @dev Swaps in the deal's own pool so `p.amount0/1` match the range's mix; updates them in place.
-    function _swapToMix(PoolKey memory key, address bob, AddParams memory p, uint160 sqrtA, uint160 sqrtB) internal {
+    /// @dev Swaps in the Syndicate's own pool so `p.amount0/1` match the range's mix; updates them in place.
+    function _swapToMix(PoolKey memory key, AddParams memory p, uint160 sqrtA, uint160 sqrtB) internal {
         (bool zeroForOne, uint256 amountIn) = _swapNeeded(key.toId(), p.amount0, p.amount1, sqrtA, sqrtB);
         if (amountIn == 0) return;
         BalanceDelta swapDelta = i_poolManager.swap(
@@ -580,40 +820,63 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
                 amountSpecified: -int256(amountIn),
                 sqrtPriceLimitX96: zeroForOne ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1
             }),
-            SyndicateHookData.encode(Action.SWAP, p.dealId, bob)
+            SyndicateHookData.encode(Action.SWAP, p.syndicateId, p.actor)
         );
         p.amount0 = _applyDelta(p.amount0, swapDelta.amount0());
         p.amount1 = _applyDelta(p.amount1, swapDelta.amount1());
     }
 
-    /// @dev Splits fees pro-rata by shares, then moves Alex's cut to Bob (P1).
-    function _splitFees(Deal storage deal, uint256 dealId, uint256 fees0, uint256 fees1) internal {
+    /**
+     * @dev Splits fees by shares (P1, P20, P25): the manager's own share goes straight to him; the followers' gross
+     * share raises their per-share accumulator. Each follower's fee is taken from their gross when they settle.
+     */
+    function _distributeFees(Syndicate storage s, uint256 syndicateId, uint256 fees0, uint256 fees1) internal {
         if (fees0 == 0 && fees1 == 0) return;
-        uint256 totalShares = uint256(deal.alexShares) + deal.bobShares;
-        uint256 alex0 = _alexNetFee(fees0, deal.alexShares, totalShares, deal.cutBps);
-        uint256 alex1 = _alexNetFee(fees1, deal.alexShares, totalShares, deal.cutBps);
-        s_claimable[deal.alex][deal.key.currency0] += alex0;
-        s_claimable[deal.alex][deal.key.currency1] += alex1;
-        s_claimable[deal.bob][deal.key.currency0] += fees0 - alex0;
-        s_claimable[deal.bob][deal.key.currency1] += fees1 - alex1;
-        emit FeesSplit(dealId, alex0, alex1, fees0 - alex0, fees1 - alex1);
+        uint256 followerShares = s.totalShares - s.leaderShares;
+        if (followerShares == 0) {
+            _credit(s.leader, s.key.currency0, fees0);
+            _credit(s.leader, s.key.currency1, fees1);
+        } else {
+            uint256 gross0 = FullMath.mulDiv(fees0, followerShares, s.totalShares);
+            uint256 gross1 = FullMath.mulDiv(fees1, followerShares, s.totalShares);
+            s.accGross0X128 += FullMath.mulDiv(gross0, Q128, followerShares);
+            s.accGross1X128 += FullMath.mulDiv(gross1, Q128, followerShares);
+            _credit(s.leader, s.key.currency0, fees0 - gross0);
+            _credit(s.leader, s.key.currency1, fees1 - gross1);
+        }
+        emit FeesDistributed(syndicateId, fees0, fees1);
     }
 
-    /// @dev Credits principal (and idle dust) pro-rata by shares to both parties.
-    function _payOutPrincipal(Deal storage deal, uint256 amount0, uint256 amount1) internal {
-        uint256 totalShares = uint256(deal.alexShares) + deal.bobShares;
-        uint256 alex0 = FullMath.mulDiv(amount0, deal.alexShares, totalShares);
-        uint256 alex1 = FullMath.mulDiv(amount1, deal.alexShares, totalShares);
-        s_claimable[deal.alex][deal.key.currency0] += alex0;
-        s_claimable[deal.alex][deal.key.currency1] += alex1;
-        s_claimable[deal.bob][deal.key.currency0] += amount0 - alex0;
-        s_claimable[deal.bob][deal.key.currency1] += amount1 - alex1;
+    /// @dev Settles a follower's gross fees since their last settlement: net to them, their fee to the manager.
+    function _settleFollower(Syndicate storage s, uint256 syndicateId, Follower storage f, address user) internal {
+        (uint256 net0, uint256 net1, uint256 cut0, uint256 cut1) = _pendingSplit(s, f);
+        if (net0 + net1 + cut0 + cut1 == 0) return;
+        _credit(user, s.key.currency0, net0);
+        _credit(user, s.key.currency1, net1);
+        _credit(s.leader, s.key.currency0, cut0);
+        _credit(s.leader, s.key.currency1, cut1);
+        emit FollowerSettled(syndicateId, user, net0, net1);
     }
 
-    /// @dev Net settlement with the PoolManager for both currencies.
-    function _settleAll(PoolKey memory key) internal {
-        _settle(key.currency0);
-        _settle(key.currency1);
+    /// @dev Marks all of a follower's accrued gross fees as accounted for, at their current shares.
+    function _resetDebt(Syndicate storage s, Follower storage f) internal {
+        f.debt0 = FullMath.mulDiv(f.shares, s.accGross0X128, Q128);
+        f.debt1 = FullMath.mulDiv(f.shares, s.accGross1X128, Q128);
+    }
+
+    /// @dev The single call site for the hook's block-start snapshot (price and active liquidity).
+    function _snapshotOf(PoolKey memory key) internal returns (uint160 sqrtPriceX96, uint128 liquidity) {
+        return i_hook.snapshotPrice(key);
+    }
+
+    /// @dev This block's block-start price for the Syndicate's pool (takes the hook's snapshot if needed).
+    function _blockStartPrice(Syndicate storage s) internal returns (uint160) {
+        (uint160 sqrtPriceX96,) = _snapshotOf(s.key);
+        return sqrtPriceX96;
+    }
+
+    function _credit(address user, Currency currency, uint256 amount) internal {
+        if (amount > 0) s_claimable[user][currency] += amount;
     }
 
     /// @dev Pays what this contract owes the PoolManager, or takes what it is owed.
@@ -636,16 +899,37 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
                     INTERNAL & PRIVATE VIEW & PURE FUNCTIONS
     //////////////////////////////////////////////////////////////*/
 
-    /// @dev Returns an open order or reverts.
-    function _openOrder(uint256 orderId) internal view returns (Order storage order) {
-        order = s_orders[orderId];
-        if (order.status != OrderStatus.OPEN) revert SyndicateRouter__OrderNotOpen(orderId);
+    /// @dev Returns an open Syndicate or reverts.
+    function _openSyndicate(uint256 syndicateId) internal view returns (Syndicate storage s) {
+        s = s_syndicates[syndicateId];
+        if (!s.open) revert SyndicateRouter__SyndicateNotOpen(syndicateId);
     }
 
-    /// @dev Returns an open deal or reverts.
-    function _openDeal(uint256 dealId) internal view returns (Deal storage deal) {
-        deal = s_deals[dealId];
-        if (!deal.open) revert SyndicateRouter__DealNotOpen(dealId);
+
+    /// @dev A follower's gross fees since their last settlement, split into their net and the manager's fee.
+    function _pendingSplit(Syndicate storage s, Follower storage f)
+        internal
+        view
+        returns (uint256 net0, uint256 net1, uint256 cut0, uint256 cut1)
+    {
+        uint256 gross0 = FullMath.mulDiv(f.shares, s.accGross0X128, Q128) - f.debt0;
+        uint256 gross1 = FullMath.mulDiv(f.shares, s.accGross1X128, Q128) - f.debt1;
+        cut0 = FullMath.mulDiv(gross0, f.cutBps, BPS);
+        cut1 = FullMath.mulDiv(gross1, f.cutBps, BPS);
+        net0 = gross0 - cut0;
+        net1 = gross1 - cut1;
+    }
+
+    /// @dev Value (token1 units, at `sqrtP`) of `liquidity` in the Syndicate's range plus loose tokens.
+    function _positionValue(Syndicate storage s, uint128 liquidity, uint256 loose0, uint256 loose1, uint160 sqrtP)
+        internal
+        view
+        returns (uint256)
+    {
+        (uint256 a0, uint256 a1) = _amountsForLiquidity(
+            sqrtP, TickMath.getSqrtPriceAtTick(s.tickLower), TickMath.getSqrtPriceAtTick(s.tickUpper), liquidity
+        );
+        return PriceMath.valueInToken1(a0 + loose0, a1 + loose1, sqrtP);
     }
 
     /**
@@ -662,21 +946,21 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
         (uint256 r0, uint256 r1) = _amountsForLiquidity(sqrtP, sqrtA, sqrtB, UNIT_LIQUIDITY);
         uint256 unitValue = PriceMath.valueInToken1(r0, r1, sqrtP);
         uint256 totalValue = PriceMath.valueInToken1(amount0, amount1, sqrtP);
-        if (unitValue == 0 || totalValue == 0) return (false, 0);
+        if (unitValue == 0 || totalValue == 0) return (zeroForOne, 0);
 
         uint256 target0 = FullMath.mulDiv(r0, totalValue, unitValue);
         if (amount0 > target0) return (true, amount0 - target0);
         uint256 target1 = FullMath.mulDiv(r1, totalValue, unitValue);
         if (amount1 > target1) return (false, amount1 - target1);
-        return (false, 0);
+        return (zeroForOne, 0);
     }
 
-    /// @dev Reverts on invalid terms: cut ≤ 100%, Bob brings at least as much as Alex (≥ 1:1), threshold in (0, 100%].
-    function _validateTerms(Terms calldata terms) internal pure {
-        if (terms.cutBps > BPS || terms.minRatioBps < BPS || terms.thresholdBps == 0 || terms.thresholdBps > BPS) {
-            revert SyndicateRouter__InvalidParams();
-        }
+    /// @dev Reverts unless the pool uses the SyndicateHook and is an ERC-20 pair.
+    function _validatePool(PoolKey calldata key) internal view {
+        if (address(key.hooks) != address(i_hook)) revert SyndicateRouter__WrongHook();
+        if (key.currency0.isAddressZero()) revert SyndicateRouter__NativeCurrencyUnsupported();
     }
+
 
     /// @dev Token amounts backing `liquidity` in [sqrtA, sqrtB] at price sqrtP.
     function _amountsForLiquidity(uint160 sqrtP, uint160 sqrtA, uint160 sqrtB, uint128 liquidity)
@@ -694,25 +978,6 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
         }
     }
 
-    /// @dev Alex's fee share after the cut: pro-rata gross × (1 − cut).
-    function _alexNetFee(uint256 fees, uint256 alexShares, uint256 totalShares, uint16 cutBps)
-        internal
-        pure
-        returns (uint256)
-    {
-        uint256 alexGross = FullMath.mulDiv(fees, alexShares, totalShares);
-        return alexGross - FullMath.mulDiv(alexGross, cutBps, BPS);
-    }
-
-    /// @dev P9: bobShares / alexShares ≥ minRatio × threshold (both set by Alex).
-    function _meetsThreshold(uint256 bobShares, uint256 alexShares, uint32 minRatioBps, uint16 thresholdBps)
-        internal
-        pure
-        returns (bool)
-    {
-        return bobShares * BPS * BPS >= alexShares * minRatioBps * thresholdBps;
-    }
-
     /// @dev Applies a signed PoolManager delta to an unsigned running amount.
     function _applyDelta(uint256 amount, int128 delta) internal pure returns (uint256) {
         // forge-lint: disable-next-line(unsafe-typecast)
@@ -723,43 +988,79 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
                     EXTERNAL & PUBLIC VIEW & PURE FUNCTIONS
     //////////////////////////////////////////////////////////////*/
 
+    /// @notice A Syndicate's live state.
+    function getSyndicate(uint256 syndicateId) external view returns (Syndicate memory) {
+        return s_syndicates[syndicateId];
+    }
+
+    /// @notice A follower's stake in a Syndicate (shares, locked fee, accounting).
+    function getFollower(uint256 syndicateId, address follower) external view returns (Follower memory) {
+        return s_followers[syndicateId][follower];
+    }
+
+
     /**
-     * @notice An order.
-     * @param orderId The order.
-     * @return The order.
+     * @notice What a follower can still collect from a Syndicate besides their claimable balance: their net fees
+     * already in the accumulator, plus their close payout if the Syndicate is closed.
+     * @dev Fees still sitting in the v4 position are not included until someone calls `collectFees`.
+     * @return owed0 currency0 owed to the follower.
+     * @return owed1 currency1 owed to the follower.
      */
-    function getOrder(uint256 orderId) external view returns (Order memory) {
-        return s_orders[orderId];
+    function getFollowerOwed(uint256 syndicateId, address follower)
+        external
+        view
+        returns (uint256 owed0, uint256 owed1)
+    {
+        Syndicate storage s = s_syndicates[syndicateId];
+        Follower storage f = s_followers[syndicateId][follower];
+        (owed0, owed1,,) = _pendingSplit(s, f);
+        if (!s.open) {
+            owed0 += FullMath.mulDiv(f.shares, s.closePerShare0X128, Q128);
+            owed1 += FullMath.mulDiv(f.shares, s.closePerShare1X128, Q128);
+        }
     }
 
     /**
-     * @notice A deal's live state.
-     * @param dealId The deal.
-     * @return The deal.
+     * @notice The manager's fee from a follower that hasn't been settled yet (collect it with `settleFor`).
+     * @return cut0 currency0 fee owed to the manager.
+     * @return cut1 currency1 fee owed to the manager.
      */
-    function getDeal(uint256 dealId) external view returns (Deal memory) {
-        return s_deals[dealId];
+    function getPendingLeaderCut(uint256 syndicateId, address follower)
+        external
+        view
+        returns (uint256 cut0, uint256 cut1)
+    {
+        (,, cut0, cut1) = _pendingSplit(s_syndicates[syndicateId], s_followers[syndicateId][follower]);
     }
 
-    /**
-     * @notice A user's claimable balance of one currency.
-     * @param user The user.
-     * @param currency The currency.
-     * @return The claimable amount.
-     */
+    /// @notice A user's claimable balance of one currency.
     function getClaimable(address user, Currency currency) external view returns (uint256) {
         return s_claimable[user][currency];
     }
 
-    /// @notice The id the next order will get.
-    function getNextOrderId() external view returns (uint256) {
-        return s_nextOrderId;
+    /// @notice How many more shares followers can still join with before the manager hits his minimum skin.
+    function getCapacityShares(uint256 syndicateId) external view returns (uint256) {
+        Syndicate storage s = s_syndicates[syndicateId];
+        if (!s.open) return 0;
+        uint256 maxTotal = uint256(s.leaderShares) * BPS / s.minSkinBps;
+        return maxTotal > s.totalShares ? maxTotal - s.totalShares : 0;
     }
 
-    /// @notice The id the next deal will get.
-    function getNextDealId() external view returns (uint256) {
-        return s_nextDealId;
+    /// @notice The SyndicateOrderBook (the only caller of `openFor` and `joinFor`).
+    function getOrderBook() external view returns (address) {
+        return s_orderBook;
     }
+
+    /// @notice The account allowed to wire the order book.
+    function getDeployer() external view returns (address) {
+        return i_deployer;
+    }
+
+    /// @notice The id the next Syndicate will get.
+    function getNextSyndicateId() external view returns (uint256) {
+        return s_nextSyndicateId;
+    }
+
 
     /// @notice The Uniswap v4 PoolManager.
     function getPoolManager() external view returns (IPoolManager) {
@@ -772,25 +1073,15 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
     }
 
     /**
-     * @notice Bob's break-even cut (P3): his share of the block-start active liquidity if he joined alone, in bps.
-     * Bob gains from an order only if its cut is above this.
+     * @notice The manager's break-even fee (P3): his share of the block-start active liquidity if he joined alone,
+     * in bps. Followers' fees come from the same pot; the manager gains from them only if his fee is above this.
      * @param key The pool.
-     * @param bobLiquidity The liquidity Bob's capital would provide.
-     * @return The break-even cut in bps.
+     * @param leaderLiquidity The liquidity the manager's capital provides.
+     * @return The break-even fee in bps.
      */
-    function breakEvenCutBps(PoolKey calldata key, uint128 bobLiquidity) external view returns (uint256) {
-        if (bobLiquidity == 0) return 0;
+    function breakEvenCutBps(PoolKey calldata key, uint128 leaderLiquidity) external view returns (uint256) {
+        if (leaderLiquidity == 0) return 0;
         uint128 active = i_hook.peekSnapshot(key.toId()).liquidity;
-        return FullMath.mulDiv(bobLiquidity, BPS, uint256(active) + bobLiquidity);
-    }
-
-    /**
-     * @notice Bob's approximate yield boost from an order across his capital: cut ÷ ratio (P12), in bps.
-     * @param orderId The order.
-     * @return The yield boost in bps.
-     */
-    function yieldBoostBps(uint256 orderId) external view returns (uint256) {
-        Terms storage terms = s_orders[orderId].terms;
-        return FullMath.mulDiv(terms.cutBps, BPS, terms.minRatioBps);
+        return FullMath.mulDiv(leaderLiquidity, BPS, uint256(active) + leaderLiquidity);
     }
 }

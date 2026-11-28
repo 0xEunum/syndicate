@@ -24,26 +24,40 @@
 pragma solidity 0.8.26;
 
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
-import {FixedPoint96} from "@uniswap/v4-core/src/libraries/FixedPoint96.sol";
 
 /**
  * @title PriceMath
- * @author Muzammil (Eunum)
+ * @author Muzammil Quraishi
  * @notice Values token amounts in units of token1 at a given sqrtPriceX96.
  * @dev Used for the match valuation (P15) and net-vs-HODL (P17). Callers pass the hook's block-start snapshot
  * price, never a live (manipulable) read.
  */
 library PriceMath {
-    /// @dev amount0 * price, where price = (sqrtPriceX96 / 2^96)^2. Two mulDivs avoid overflowing sqrtP^2.
+    /**
+     * @dev amount0 × price, where price = (sqrtPriceX96 / 2^96)^2, rounded down once.
+     * Same approach as Uniswap's OracleLibrary.getQuoteAtTick: square the price first (as X192 when it fits in 256
+     * bits, else as X128), then a single mulDiv, so the result has one rounding instead of two.
+     */
     function token0InToken1(uint256 amount0, uint160 sqrtPriceX96) internal pure returns (uint256) {
-        return FullMath.mulDiv(FullMath.mulDiv(amount0, sqrtPriceX96, FixedPoint96.Q96), sqrtPriceX96, FixedPoint96.Q96);
+        if (sqrtPriceX96 <= type(uint128).max) {
+            uint256 ratioX192 = uint256(sqrtPriceX96) * sqrtPriceX96;
+            return FullMath.mulDiv(ratioX192, amount0, 1 << 192);
+        }
+        uint256 ratioX128 = FullMath.mulDiv(sqrtPriceX96, sqrtPriceX96, 1 << 64);
+        return FullMath.mulDiv(ratioX128, amount0, 1 << 128);
     }
 
-    /// @dev amount1 / price.
+    /// @dev amount1 / price, rounded down once (see `token0InToken1`).
     function token1InToken0(uint256 amount1, uint160 sqrtPriceX96) internal pure returns (uint256) {
-        return FullMath.mulDiv(FullMath.mulDiv(amount1, FixedPoint96.Q96, sqrtPriceX96), FixedPoint96.Q96, sqrtPriceX96);
+        if (sqrtPriceX96 <= type(uint128).max) {
+            uint256 ratioX192 = uint256(sqrtPriceX96) * sqrtPriceX96;
+            return FullMath.mulDiv(1 << 192, amount1, ratioX192);
+        }
+        uint256 ratioX128 = FullMath.mulDiv(sqrtPriceX96, sqrtPriceX96, 1 << 64);
+        return FullMath.mulDiv(1 << 128, amount1, ratioX128);
     }
 
+    /// @dev Value of (amount0, amount1) in token1 units.
     function valueInToken1(uint256 amount0, uint256 amount1, uint160 sqrtPriceX96) internal pure returns (uint256) {
         return amount1 + token0InToken1(amount0, sqrtPriceX96);
     }
