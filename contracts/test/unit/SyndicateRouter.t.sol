@@ -3,6 +3,7 @@ pragma solidity 0.8.26;
 
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 
 import {SyndicateHook} from "../../src/SyndicateHook.sol";
@@ -240,6 +241,63 @@ contract SyndicateRouterTest is UnitBase {
         assertEq(_claimable(bob) - bobBefore, cut0 + cut1);
         (cut0, cut1) = router.getPendingLeaderCut(id, alex);
         assertEq(cut0 + cut1, 0);
+    }
+
+    function test_settleMany_collectsManagersCutFromEveryFollower() public {
+        uint256 id = _openWithFollower(); // Alex
+        _join(carol, id, 10e18, 0);
+        _nextBlock();
+        _generateFees();
+        router.collectFees(id);
+
+        (uint256 a0, uint256 a1) = router.getPendingLeaderCut(id, alex);
+        (uint256 c0, uint256 c1) = router.getPendingLeaderCut(id, carol);
+        uint256 alexOwed = _owed(id, alex);
+        uint256 carolOwed = _owed(id, carol);
+        assertGt(a0 + a1, 0);
+        assertGt(c0 + c1, 0);
+        uint256 bobBefore = _claimable(bob);
+        uint256 alexBefore = _claimable(alex);
+        uint256 carolBefore = _claimable(carol);
+
+        address[] memory followers = new address[](3);
+        (followers[0], followers[1], followers[2]) = (alex, carol, makeAddr("notAFollower"));
+        vm.prank(bob);
+        router.settleMany(id, followers);
+
+        assertEq(_claimable(bob) - bobBefore, a0 + a1 + c0 + c1, "Bob gets every follower's cut");
+        assertEq(_claimable(alex) - alexBefore, alexOwed, "Alex gets his net");
+        assertEq(_claimable(carol) - carolBefore, carolOwed, "Carol gets her net");
+        (a0, a1) = router.getPendingLeaderCut(id, alex);
+        (c0, c1) = router.getPendingLeaderCut(id, carol);
+        assertEq(a0 + a1 + c0 + c1, 0, "nothing left pending");
+        _assertSolvent(id);
+    }
+
+    function test_claimMany_withdrawsEveryCurrencyOnce() public {
+        uint256 id = _openWithFollower();
+        _generateFees();
+        _nextBlock();
+        SyndicateRouter.Follower memory f = router.getFollower(id, alex);
+        vm.prank(alex);
+        router.leave(id, f.shares);
+        uint256 owed0 = router.getClaimable(alex, currency0);
+        uint256 owed1 = router.getClaimable(alex, currency1);
+        assertGt(owed0 + owed1, 0);
+        uint256 bal0 = currency0.balanceOf(alex);
+        uint256 bal1 = currency1.balanceOf(alex);
+
+        Currency[] memory currencies = new Currency[](3);
+        (currencies[0], currencies[1], currencies[2]) = (currency0, currency1, currency0); // repeat is a no-op
+        vm.prank(alex);
+        uint256[] memory amounts = router.claimMany(currencies);
+
+        assertEq(amounts[0], owed0);
+        assertEq(amounts[1], owed1);
+        assertEq(amounts[2], 0, "already claimed");
+        assertEq(currency0.balanceOf(alex) - bal0, owed0);
+        assertEq(currency1.balanceOf(alex) - bal1, owed1);
+        assertEq(_claimable(alex), 0);
     }
 
     // ---------------------------------------------------------------------------------------------

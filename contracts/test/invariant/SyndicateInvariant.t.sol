@@ -133,7 +133,7 @@ contract SyndicateInvariantTest is ScriptDeployedBase {
 
     /// @dev Prints how often each action ran (successes, caught reverts) to confirm the campaign's coverage.
     function afterInvariant() public view {
-        string[17] memory names = [
+        string[18] memory names = [
             "openSyndicate",
             "setPublicTerms",
             "fillOrder",
@@ -147,12 +147,13 @@ contract SyndicateInvariantTest is ScriptDeployedBase {
             "leaderClose",
             "collectFees",
             "settleFor",
+            "settleMany",
             "claim",
             "swap",
             "nextBlock",
             ""
         ];
-        for (uint256 i; i < 16; i++) {
+        for (uint256 i; i < 17; i++) {
             bytes32 k = bytes32(bytes(names[i]));
             console2.log(names[i], handler.calls(k), handler.reverts(k));
         }

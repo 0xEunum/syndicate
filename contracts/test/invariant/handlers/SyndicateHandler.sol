@@ -3,6 +3,7 @@ pragma solidity 0.8.26;
 
 import {Test} from "forge-std/Test.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
@@ -287,10 +288,25 @@ contract SyndicateHandler is Test {
         calls["settleFor"]++;
     }
 
+    /// @dev Settles every follower of one Syndicate in one call (the manager collecting all his fees).
+    function settleMany(uint256 idSeed) external {
+        uint256 n = s_syndicateIds.length;
+        if (n == 0) return;
+        router.settleMany(s_syndicateIds[idSeed % n], followers);
+        calls["settleMany"]++;
+    }
+
+    /// @dev Claims both tokens, alternating between two `claim` calls and one `claimMany`.
     function claim(uint256 userSeed) external {
         vm.startPrank(userAt(userSeed % userCount()));
-        router.claim(key.currency0);
-        router.claim(key.currency1);
+        if (userSeed % 2 == 0) {
+            router.claim(key.currency0);
+            router.claim(key.currency1);
+        } else {
+            Currency[] memory currencies = new Currency[](2);
+            (currencies[0], currencies[1]) = (key.currency0, key.currency1);
+            router.claimMany(currencies);
+        }
         vm.stopPrank();
         calls["claim"]++;
     }
