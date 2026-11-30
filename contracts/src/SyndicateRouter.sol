@@ -487,10 +487,21 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
      * @param follower The follower.
      */
     function settleFor(uint256 syndicateId, address follower) external nonReentrant {
+        _settleAndReset(s_syndicates[syndicateId], syndicateId, follower);
+    }
+
+    /**
+     * @notice Settles many followers of one Syndicate in one transaction, e.g. the manager collecting his fee from
+     * all of them at once. Same effect as calling `settleFor` for each; followers with nothing pending are skipped.
+     * @param syndicateId The Syndicate.
+     * @param followers The followers to settle.
+     */
+    function settleMany(uint256 syndicateId, address[] calldata followers) external nonReentrant {
         Syndicate storage s = s_syndicates[syndicateId];
-        Follower storage f = s_followers[syndicateId][follower];
-        _settleFollower(s, syndicateId, f, follower);
-        _resetDebt(s, f);
+        uint256 count = followers.length;
+        for (uint256 i; i < count; ++i) {
+            _settleAndReset(s, syndicateId, followers[i]);
+        }
     }
 
     /**
@@ -499,11 +510,21 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
      * @return amount The amount sent.
      */
     function claim(Currency currency) external nonReentrant returns (uint256 amount) {
-        amount = s_claimable[msg.sender][currency];
-        if (amount == 0) return 0;
-        s_claimable[msg.sender][currency] = 0;
-        IERC20(Currency.unwrap(currency)).safeTransfer(msg.sender, amount);
-        emit Claimed(msg.sender, currency, amount);
+        amount = _claim(currency);
+    }
+
+    /**
+     * @notice Withdraws the caller's claimable balances of several currencies in one transaction (e.g. both of a
+     * pool's tokens after leaving). Currencies with nothing claimable are skipped.
+     * @param currencies The currencies to claim.
+     * @return amounts The amount sent per currency, in the same order.
+     */
+    function claimMany(Currency[] calldata currencies) external nonReentrant returns (uint256[] memory amounts) {
+        uint256 count = currencies.length;
+        amounts = new uint256[](count);
+        for (uint256 i; i < count; ++i) {
+            amounts[i] = _claim(currencies[i]);
+        }
     }
 
     /**
@@ -856,6 +877,22 @@ contract SyndicateRouter is IUnlockCallback, ReentrancyGuardTransient {
         _credit(s.leader, s.key.currency0, cut0);
         _credit(s.leader, s.key.currency1, cut1);
         emit FollowerSettled(syndicateId, user, net0, net1);
+    }
+
+    /// @dev Settles one follower's pending fees and marks them accounted for (`settleFor`, `settleMany`).
+    function _settleAndReset(Syndicate storage s, uint256 syndicateId, address follower) internal {
+        Follower storage f = s_followers[syndicateId][follower];
+        _settleFollower(s, syndicateId, f, follower);
+        _resetDebt(s, f);
+    }
+
+    /// @dev Sends the caller's whole claimable balance of `currency` (`claim`, `claimMany`). Zero is a no-op.
+    function _claim(Currency currency) internal returns (uint256 amount) {
+        amount = s_claimable[msg.sender][currency];
+        if (amount == 0) return 0;
+        s_claimable[msg.sender][currency] = 0;
+        IERC20(Currency.unwrap(currency)).safeTransfer(msg.sender, amount);
+        emit Claimed(msg.sender, currency, amount);
     }
 
     /// @dev Marks all of a follower's accrued gross fees as accounted for, at their current shares.
