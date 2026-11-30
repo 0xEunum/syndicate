@@ -255,11 +255,21 @@ contract DeploySyndicate is Script {
     }
 
     function _log(Deployment memory d) internal pure {
-        console2.log("SyndicateHook:  ", address(d.hook));
-        console2.log("SyndicateRouter:", address(d.router));
-        console2.log("OrderBook:      ", address(d.orderBook));
-        console2.log("mWETH:          ", address(d.weth));
-        console2.log("mUSDC:          ", address(d.usdc));
+        console2.log("--- Uniswap v4 ---");
+        console2.log("PoolManager:             ", d.config.poolManager);
+        console2.log("PoolSwapTest:            ", d.config.swapRouter);
+        console2.log("PoolModifyLiquidityTest: ", d.config.modifyLiquidityRouter);
+        console2.log("--- Syndicate ---");
+        console2.log("SyndicateHook:           ", address(d.hook));
+        console2.log("SyndicateRouter:         ", address(d.router));
+        console2.log("SyndicateOrderBook:      ", address(d.orderBook));
+        console2.log("--- Demo pool ---");
+        console2.log("mWETH:                   ", address(d.weth));
+        console2.log("mUSDC:                   ", address(d.usdc));
+        console2.log("currency0:               ", Currency.unwrap(d.poolKey.currency0));
+        console2.log("currency1:               ", Currency.unwrap(d.poolKey.currency1));
+        console2.log("fee (pips):              ", uint256(d.poolKey.fee));
+        console2.log("tickSpacing:             ", int256(d.poolKey.tickSpacing));
     }
 
     /**
