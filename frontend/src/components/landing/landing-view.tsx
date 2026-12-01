@@ -15,6 +15,7 @@ import { useMarket } from "@/hooks/use-market";
 import { formatUsd, shortAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { explorerAddressUrl } from "@/lib/wagmi";
+import { LITEPAPER_URL } from "@/config/links";
 
 const REPO = "https://github.com/0xEunum/syndicate";
 // Every glowing panel uses the same light: a soft magenta fading down from the top.
@@ -589,8 +590,8 @@ export function LandingView() {
               Launch app
               <ArrowRightIcon data-icon="inline-end" />
             </Button>
-            <Button size="lg" variant="outline" className="h-13 px-7 text-base" render={<a href={`${REPO}#readme`} target="_blank" rel="noreferrer" />}>
-              Read the docs
+            <Button size="lg" variant="outline" className="h-13 px-7 text-base" render={<a href={LITEPAPER_URL} target="_blank" rel="noreferrer" />}>
+              Read the litepaper
             </Button>
           </div>
         </section>

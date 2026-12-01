@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { WalletButtons } from "@/components/wallet-buttons";
 import { cn } from "@/lib/utils";
+import { LITEPAPER_URL } from "@/config/links";
 
 export const NAV = [
   { href: "/app", label: "Syndicates" },
@@ -138,6 +139,9 @@ function LandingHeader() {
             className="text-muted-foreground transition-colors hover:text-highlight"
           >
             Docs
+          </a>
+          <a href={LITEPAPER_URL} target="_blank" rel="noreferrer" className="text-muted-foreground transition-colors hover:text-highlight">
+            Litepaper
           </a>
         </nav>
         <div className="ml-auto flex items-center gap-2.5 max-sm:gap-1.5 lg:ml-0">

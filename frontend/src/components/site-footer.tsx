@@ -9,10 +9,12 @@ import { Logo, NAV } from "@/components/site-header";
 import { getDeployment } from "@/config/deployments";
 import { shortAddress } from "@/lib/format";
 import { explorerAddressUrl } from "@/lib/wagmi";
+import { LITEPAPER_URL } from "@/config/links";
 
 const REPO = "https://github.com/0xEunum/syndicate";
 
 const PROJECT = [
+  { href: LITEPAPER_URL, label: "Litepaper" },
   { href: `${REPO}#readme`, label: "How it works" },
   { href: `${REPO}/blob/main/docs/DESIGN_PROBLEMS.md`, label: "Design notes" },
   { href: REPO, label: "Source code" },

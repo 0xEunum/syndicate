@@ -2,6 +2,7 @@
 
 import { cssStringFromTheme, darkTheme, lightTheme, RainbowKitProvider } from "@rainbow-me/rainbowkit";
 import "@rainbow-me/rainbowkit/styles.css";
+import { unichainSepolia } from "wagmi/chains";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "motion/react";
 import { ThemeProvider } from "next-themes";
@@ -36,7 +37,9 @@ export function Providers({ children }: { children: ReactNode }) {
     <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false} disableTransitionOnChange>
       <WagmiProvider config={wagmiConfig}>
         <QueryClientProvider client={queryClient}>
-          <RainbowKitProvider theme={null}>
+          {/* Connecting starts on Unichain Sepolia (the wallet is asked to switch to it); Base Sepolia is one click away
+              in the network menu. Without this, the app follows whatever network the wallet happens to be on. */}
+          <RainbowKitProvider theme={null} initialChain={unichainSepolia}>
             <style dangerouslySetInnerHTML={{ __html: rainbowCss }} />
             {/* Respect the system's "reduce motion" setting for every animation in the app. */}
             <MotionConfig reducedMotion="user">
