@@ -1,0 +1,189 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Syndicate design tokens.
+ * Neutrals carry the page; three magentas each have one job:
+ *   #CA407F  primary: the manager's money and main actions
+ *   #DD8BB3  followers' money; highlighted text in dark mode
+ *   #8D2453  warnings and auto-exits; highlighted text in light mode
+ */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-lexend), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-kanit), var(--font-lexend), ui-sans-serif, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  /* Syndicate-specific roles */
+  --color-manager: var(--manager);
+  --color-follower: var(--follower);
+  --color-warn: var(--warn);
+  --color-warn-surface: var(--warn-surface);
+  --color-highlight: var(--highlight);
+  --color-track: var(--track);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Light theme */
+:root {
+  --background: #fafafa;
+  --foreground: #141416;
+  --card: #ffffff;
+  --card-foreground: #141416;
+  --popover: #ffffff;
+  --popover-foreground: #141416;
+  --primary: #ca407f;
+  --primary-foreground: #ffffff;
+  --secondary: #f3f3f5;
+  --secondary-foreground: #141416;
+  --muted: #f3f3f5;
+  --muted-foreground: #5e5e66;
+  --accent: #f8e8f0; /* light pink: hover */
+  --accent-foreground: #141416;
+  --destructive: #8d2453;
+  --border: #e5e5ea;
+  --input: #e5e5ea;
+  --ring: #ca407f;
+  --chart-1: #ca407f;
+  --chart-2: #dd8bb3;
+  --chart-3: #8d2453;
+  --chart-4: #a1a1aa;
+  --chart-5: #5e5e66;
+  --radius: 0.875rem;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #141416;
+  --sidebar-primary: #ca407f;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f8e8f0;
+  --sidebar-accent-foreground: #141416;
+  --sidebar-border: #e5e5ea;
+  --sidebar-ring: #ca407f;
+
+  --manager: #ca407f;
+  --follower: #dd8bb3;
+  --warn: #8d2453;
+  --warn-surface: rgb(141 36 83 / 0.08);
+  --highlight: #8d2453;
+  --track: #ececef;
+  --dot: rgb(0 0 0 / 0.07);
+}
+
+/* Dark theme (default) */
+.dark {
+  --background: #0f0f11;
+  --foreground: #f4f4f5;
+  --card: #17171a;
+  --card-foreground: #f4f4f5;
+  --popover: #17171a;
+  --popover-foreground: #f4f4f5;
+  --primary: #ca407f;
+  --primary-foreground: #ffffff;
+  --secondary: #202024;
+  --secondary-foreground: #f4f4f5;
+  --muted: #202024;
+  --muted-foreground: #a1a1aa;
+  --accent: #3a2430; /* light pink tint on dark: hover */
+  --accent-foreground: #f4f4f5;
+  --destructive: #dd8bb3;
+  --border: #2a2a30;
+  --input: #2a2a30;
+  --ring: #ca407f;
+  --chart-1: #ca407f;
+  --chart-2: #dd8bb3;
+  --chart-3: #8d2453;
+  --chart-4: #a1a1aa;
+  --chart-5: #5e5e66;
+  --sidebar: #17171a;
+  --sidebar-foreground: #f4f4f5;
+  --sidebar-primary: #ca407f;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #3a2430;
+  --sidebar-accent-foreground: #f4f4f5;
+  --sidebar-border: #2a2a30;
+  --sidebar-ring: #ca407f;
+
+  --manager: #ca407f;
+  --follower: #dd8bb3;
+  --warn: #8d2453;
+  --warn-surface: rgb(141 36 83 / 0.32);
+  --highlight: #dd8bb3;
+  --track: #2a2a30;
+  --dot: rgb(255 255 255 / 0.055);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-variant-numeric: tabular-nums;
+    background-image: radial-gradient(var(--dot) 1px, transparent 1.3px);
+    background-size: 28px 28px;
+  }
+  /* Tailwind 4 gives buttons the default cursor; restore the pointer on everything clickable. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="switch"],
+  [role="tab"],
+  label[for],
+  select,
+  summary {
+    cursor: pointer;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-heading;
+    letter-spacing: -0.015em;
+  }
+}
+
+/* Landing page section links glide; reduced motion jumps. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
