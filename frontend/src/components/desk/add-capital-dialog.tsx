@@ -1,20 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { erc20Abi, formatUnits } from "viem";
+import { formatUnits } from "viem";
 import { useAccount, useChainId, usePublicClient } from "wagmi";
 
+import { FlowButton, FlowPlan, TxFlowDialog } from "@/components/tx-flow";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
-import { Spinner } from "@/components/ui/spinner";
 import { getDeployment } from "@/config/deployments";
 import { syndicateRouterAbi } from "@/generated/contracts";
 import type { SyndicateRow } from "@/hooks/use-market";
-import { useTx } from "@/hooks/use-tx";
+import { useTxFlow, type FlowStep } from "@/hooks/use-tx-flow";
 import { useWalletTokens } from "@/hooks/use-wallet-tokens";
 import { useWriteContract } from "@/hooks/use-write-contract";
+import { approvalStep } from "@/lib/flow-steps";
 import { formatUsd } from "@/lib/format";
 import { parseAmount, toInput, unitMix } from "@/lib/setup";
 
@@ -28,7 +29,7 @@ export function AddCapitalDialog({ row }: { row: SyndicateRow }) {
   const client = usePublicClient({ chainId });
   const { address: account } = useAccount();
   const { writeContractAsync } = useWriteContract();
-  const tx = useTx();
+  const flow = useTxFlow();
   const [open, setOpen] = useState(false);
   const [input0, setInput0] = useState("");
   const [input1, setInput1] = useState("");
@@ -62,36 +63,49 @@ export function AddCapitalDialog({ row }: { row: SyndicateRow }) {
     else if (a === 0n) setInput0("");
   }
 
-  async function submit() {
+  const plan = [needs0 && `allow ${token0.symbol}`, needs1 && `allow ${token1.symbol}`, "add the capital"].filter((s): s is string => Boolean(s));
+
+  function submit() {
     if (!deployment || !client || !account) return;
-    const approve = needs0 ? { t: token0, a: a0 } : needs1 ? { t: token1, a: a1 } : undefined;
-    if (approve) {
-      await tx.run({ pending: `Allowing ${approve.t.symbol}…`, done: `${approve.t.symbol} allowed` }, () =>
-        writeContractAsync({ address: approve.t.address, abi: erc20Abi, functionName: "approve", args: [deployment.router, approve.a], chainId }),
-      );
-      return;
-    }
-    const ok = await tx.run({ pending: "Adding capital…", done: "Capital added", doneDetail: `Room for followers is now about ${formatUsd(roomAfter)}.` }, async () => {
-      const { result } = await client.simulateContract({
-        account,
-        address: deployment.router,
-        abi: syndicateRouterAbi,
-        functionName: "join",
-        args: [row.id, { amount0: a0, amount1: a1, minShares: 0n, maxCutBps: 10_000 }],
-      });
-      return writeContractAsync({
-        address: deployment.router,
-        abi: syndicateRouterAbi,
-        functionName: "join",
-        args: [row.id, { amount0: a0, amount1: a1, minShares: (result * 995n) / 1000n, maxCutBps: 10_000 }],
-        chainId,
-      });
+    const [amount0, amount1, room] = [a0, a1, roomAfter];
+    const spender = { spender: deployment.router, spenderName: "the Syndicate router", chainId, write: writeContractAsync };
+    const steps: FlowStep[] = [];
+    if (needs0) steps.push(approvalStep({ token: token0, amount: amount0, ...spender }));
+    if (needs1) steps.push(approvalStep({ token: token1, amount: amount1, ...spender }));
+    steps.push({
+      label: "Add capital",
+      detail: `Adds ${formatUsd(usd)} of your own to Syndicate ${row.id}, in the range's mix. Room for followers grows to about ${formatUsd(Math.max(0, room))}.`,
+      pending: "Adding capital…",
+      send: async () => {
+        const { result } = await client.simulateContract({
+          account,
+          address: deployment.router,
+          abi: syndicateRouterAbi,
+          functionName: "join",
+          args: [row.id, { amount0, amount1, minShares: 0n, maxCutBps: 10_000 }],
+        });
+        return writeContractAsync({
+          address: deployment.router,
+          abi: syndicateRouterAbi,
+          functionName: "join",
+          args: [row.id, { amount0, amount1, minShares: (result * 995n) / 1000n, maxCutBps: 10_000 }],
+          chainId,
+        });
+      },
     });
-    if (ok) {
-      setOpen(false);
-      setInput0("");
-      setInput1("");
-    }
+    // Several transactions: this form hands over to the steps dialog. One: it stays open with the button's state.
+    if (steps.length > 1) setOpen(false);
+    void flow.start({
+      title: "Add capital",
+      done: "Capital added",
+      doneDetail: `Room for followers is now about ${formatUsd(Math.max(0, room))}.`,
+      steps,
+      onDone: () => {
+        setOpen(false);
+        setInput0("");
+        setInput1("");
+      },
+    });
   }
 
   const field = (which: 0 | 1) => {
@@ -120,52 +134,47 @@ export function AddCapitalDialog({ row }: { row: SyndicateRow }) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button variant="outline" size="sm" />}>Add capital</DialogTrigger>
-      <DialogContent className="sm:max-w-[500px]">
-        <DialogHeader>
-          <DialogTitle className="text-2xl">Add capital</DialogTitle>
-          <DialogDescription>More of your own money raises your share and the room for followers. No fee: it&apos;s your Syndicate.</DialogDescription>
-        </DialogHeader>
-        <div className="grid grid-cols-2 gap-3">
-          {field(0)}
-          {field(1)}
-        </div>
-        <p className="text-[13px] text-muted-foreground">Typing one amount fills the other in the range&apos;s mix, so nothing is swapped.</p>
-        <div className="flex flex-col gap-2 rounded-xl bg-muted p-4 text-sm">
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Adding</span>
-            <span>{formatUsd(usd)}</span>
+    <>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogTrigger render={<Button variant="outline" size="sm" />}>Add capital</DialogTrigger>
+        <DialogContent className="sm:max-w-[500px]">
+          <DialogHeader>
+            <DialogTitle className="text-2xl">Add capital</DialogTitle>
+            <DialogDescription>More of your own money raises your share and the room for followers. No fee: it&apos;s your Syndicate.</DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-3">
+            {field(0)}
+            {field(1)}
           </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Your share</span>
-            <span>
-              {Math.round(row.managerPct)}% to about {sizeAfter > 0 ? Math.round((managerAfter / sizeAfter) * 100) : 0}%
-            </span>
+          <p className="text-[13px] text-muted-foreground">Typing one amount fills the other in the range&apos;s mix, so nothing is swapped.</p>
+          <div className="flex flex-col gap-2 rounded-xl bg-muted p-4 text-sm">
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Adding</span>
+              <span>{formatUsd(usd)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Your share</span>
+              <span>
+                {Math.round(row.managerPct)}% to about {sizeAfter > 0 ? Math.round((managerAfter / sizeAfter) * 100) : 0}%
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Room for followers</span>
+              <span>
+                {formatUsd(row.roomUsd)} to about {formatUsd(Math.max(0, roomAfter))}
+              </span>
+            </div>
           </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Room for followers</span>
-            <span>
-              {formatUsd(row.roomUsd)} to about {formatUsd(Math.max(0, roomAfter))}
-            </span>
-          </div>
-        </div>
-        {problem && <FieldError>{problem}</FieldError>}
-        <DialogFooter>
-          <Button size="lg" className="w-full" disabled={tx.busy || usd <= 0 || Boolean(problem)} onClick={submit}>
-            {tx.busy && <Spinner data-icon="inline-start" />}
-            {tx.status === "wallet"
-              ? "Confirm in your wallet"
-              : tx.status === "pending"
-                ? "Waiting for the network…"
-                : needs0
-                  ? `Allow Syndicate to use ${token0.symbol}`
-                  : needs1
-                    ? `Allow Syndicate to use ${token1.symbol}`
-                    : "Add capital"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          {problem && <FieldError>{problem}</FieldError>}
+          <DialogFooter>
+            <div className="flex w-full flex-col gap-2">
+              <FlowButton flow={flow} className="w-full" label="Add capital" disabled={usd <= 0 || Boolean(problem)} onClick={submit} />
+              {usd > 0 && !problem && <FlowPlan steps={plan} />}
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <TxFlowDialog flow={flow} />
+    </>
   );
 }

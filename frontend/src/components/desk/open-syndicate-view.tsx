@@ -5,23 +5,23 @@ import { TriangleAlertIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { erc20Abi } from "viem";
 import { useAccount, useChainId } from "wagmi";
 
 import { SetupFields } from "@/components/setup/setup-fields";
 import { SkinRing } from "@/components/skin-ring";
+import { FlowButton, FlowPlan, TxFlowDialog } from "@/components/tx-flow";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
 import { PoolSelect, sortPools } from "@/components/pool-select";
 import { demoPoolKey, getDeployment } from "@/config/deployments";
 import { syndicateRouterAbi } from "@/generated/contracts";
 import { useMarket, type PoolPricing } from "@/hooks/use-market";
-import { useTx } from "@/hooks/use-tx";
+import { useTxFlow, type FlowStep } from "@/hooks/use-tx-flow";
 import { useWalletTokens } from "@/hooks/use-wallet-tokens";
 import { useWriteContract } from "@/hooks/use-write-contract";
+import { approvalStep } from "@/lib/flow-steps";
 import { formatUsd } from "@/lib/format";
 import { deriveSetup, initialSetup, type SetupState } from "@/lib/setup";
 import { poolIdOf } from "@/lib/uniswap";
@@ -41,7 +41,7 @@ function OpenForm({ pool }: { pool: PoolPricing }) {
   const router = useRouter();
   const { isConnected } = useAccount();
   const { writeContractAsync } = useWriteContract();
-  const tx = useTx();
+  const flow = useTxFlow();
   const [state, setState] = useState<SetupState>(() => initialSetup());
   const derived = deriveSetup(state, pool);
   const wallet = useWalletTokens([pool.token0, pool.token1], deployment?.router);
@@ -54,25 +54,31 @@ function OpenForm({ pool }: { pool: PoolPricing }) {
   const needs1 = derived.a1 > 0n && wallet[1].allowance < derived.a1;
   const ready = derived.ready && !problem;
 
-  async function submit() {
+  const plan = [needs0 && `allow ${pool.token0.symbol}`, needs1 && `allow ${pool.token1.symbol}`, "open your Syndicate"].filter(
+    (s): s is string => Boolean(s),
+  );
+
+  function submit() {
     if (!deployment) return;
-    const approve = needs0 ? { t: pool.token0, a: derived.a0 } : needs1 ? { t: pool.token1, a: derived.a1 } : undefined;
-    if (approve) {
-      await tx.run({ pending: `Allowing ${approve.t.symbol}…`, done: `${approve.t.symbol} allowed` }, () =>
-        writeContractAsync({ address: approve.t.address, abi: erc20Abi, functionName: "approve", args: [deployment.router, approve.a], chainId }),
-      );
-      return;
-    }
-    const ok = await tx.run({ pending: "Opening your Syndicate…", done: "Syndicate opened", doneDetail: "Followers can join it now." }, () =>
-      writeContractAsync({
-        address: deployment.router,
-        abi: syndicateRouterAbi,
-        functionName: "openSyndicate",
-        args: [pool.key, derived.params],
-        chainId,
-      }),
-    );
-    if (ok) router.push("/desk");
+    const params = derived.params;
+    const spender = { spender: deployment.router, spenderName: "the Syndicate router", chainId, write: writeContractAsync };
+    const steps: FlowStep[] = [];
+    if (needs0) steps.push(approvalStep({ token: pool.token0, amount: derived.a0, ...spender }));
+    if (needs1) steps.push(approvalStep({ token: pool.token1, amount: derived.a1, ...spender }));
+    steps.push({
+      label: "Open Syndicate",
+      detail: `Puts your ${formatUsd(derived.capitalUsd)} into one Uniswap v4 position, with your ${floor}% floor and ${fee}% fee.`,
+      pending: "Opening your Syndicate…",
+      send: () =>
+        writeContractAsync({ address: deployment.router, abi: syndicateRouterAbi, functionName: "openSyndicate", args: [pool.key, params], chainId }),
+    });
+    void flow.start({
+      title: "Open your Syndicate",
+      done: "Syndicate opened",
+      doneDetail: "Followers can join it now. Manage it from the Desk.",
+      steps,
+      doneAction: { label: "Go to the Desk", onClick: () => router.push("/desk") },
+    });
   }
 
   return (
@@ -114,19 +120,12 @@ function OpenForm({ pool }: { pool: PoolPricing }) {
             )}
           </ConnectButton.Custom>
         ) : (
-          <Button size="lg" className="w-full" disabled={!ready || tx.busy} onClick={submit}>
-            {tx.busy && <Spinner data-icon="inline-start" />}
-            {tx.status === "wallet"
-              ? "Confirm in your wallet"
-              : tx.status === "pending"
-                ? "Waiting for the network…"
-                : needs0
-                  ? `Allow Syndicate to use ${pool.token0.symbol}`
-                  : needs1
-                    ? `Allow Syndicate to use ${pool.token1.symbol}`
-                    : "Open Syndicate"}
-          </Button>
+          <>
+            <FlowButton flow={flow} className="w-full" label="Open Syndicate" disabled={!ready} onClick={submit} />
+            {ready && <FlowPlan steps={plan} />}
+          </>
         )}
+        <TxFlowDialog flow={flow} />
       </aside>
     </div>
   );

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useAccount } from "wagmi";
 
+import { hydratedAddress, useHydrated } from "@/hooks/use-hydrated";
 import { AddCapitalDialog } from "@/components/desk/add-capital-dialog";
 import { CloseCard, FeesCard, RebalanceCard, TermsCard } from "@/components/desk/desk-cards";
 import { maxWithdrawShares, WithdrawDialog } from "@/components/desk/withdraw-dialog";
@@ -34,7 +35,8 @@ function Centered({ children }: { children: React.ReactNode }) {
 }
 
 export function DeskView() {
-  const { address } = useAccount();
+  const { address: connected } = useAccount();
+  const address = hydratedAddress(useHydrated(), connected);
   // usePortfolio wraps the market data and adds the wallet's claimable balances.
   const { market, claimables } = usePortfolio();
   const mine = useMemo(

@@ -5,24 +5,24 @@ import { CheckIcon, SearchXIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
-import { erc20Abi } from "viem";
 import { useAccount, useChainId } from "wagmi";
 
 import { depthLabel } from "@/components/orders/orders-view";
 import { SetupFields } from "@/components/setup/setup-fields";
 import { SkinRing } from "@/components/skin-ring";
+import { FlowButton, FlowPlan, TxFlowDialog } from "@/components/tx-flow";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { FieldError } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
 import { getDeployment } from "@/config/deployments";
 import { syndicateOrderBookAbi } from "@/generated/contracts";
 import { useMarket, type OrderRow, type PoolPricing } from "@/hooks/use-market";
-import { useTx } from "@/hooks/use-tx";
+import { useTxFlow, type FlowStep } from "@/hooks/use-tx-flow";
 import { useWalletTokens } from "@/hooks/use-wallet-tokens";
 import { useWriteContract } from "@/hooks/use-write-contract";
+import { approvalStep } from "@/lib/flow-steps";
 import { formatBps, formatToken, formatUsd, shortAddress } from "@/lib/format";
 import { deriveSetup, initialSetup, type SetupState } from "@/lib/setup";
 import { cn } from "@/lib/utils";
@@ -48,7 +48,7 @@ function FillForm({ order, pool }: { order: OrderRow; pool: PoolPricing }) {
   const router = useRouter();
   const { isConnected } = useAccount();
   const { writeContractAsync } = useWriteContract();
-  const tx = useTx();
+  const flow = useTxFlow();
   // The version this manager is looking at; a fill against it is rejected if the owner edits in the meantime.
   const [seenVersion, setSeenVersion] = useState(order.version);
   const [state, setState] = useState<SetupState>(() => ({
@@ -82,27 +82,32 @@ function FillForm({ order, pool }: { order: OrderRow; pool: PoolPricing }) {
     setState((prev) => ({ ...prev, floorPct: String(Math.max(Number(prev.floorPct) || 0, order.minSkinPct)) }));
   }
 
-  async function submit() {
+  const plan = [needs0 && `allow ${pool.token0.symbol}`, needs1 && `allow ${pool.token1.symbol}`, `fill order ${order.id}`].filter(
+    (s): s is string => Boolean(s),
+  );
+
+  function submit() {
     if (!deployment) return;
-    const approve = needs0 ? { t: pool.token0, a: derived.a0 } : needs1 ? { t: pool.token1, a: derived.a1 } : undefined;
-    if (approve) {
-      await tx.run({ pending: `Allowing ${approve.t.symbol}…`, done: `${approve.t.symbol} allowed` }, () =>
-        writeContractAsync({ address: approve.t.address, abi: erc20Abi, functionName: "approve", args: [deployment.orderBook, approve.a], chainId }),
-      );
-      return;
-    }
-    const ok = await tx.run(
-      { pending: "Opening your Syndicate…", done: `Order ${order.id} filled`, doneDetail: "Your new Syndicate is open, with its first follower." },
-      () =>
-        writeContractAsync({
-          address: deployment.orderBook,
-          abi: syndicateOrderBookAbi,
-          functionName: "fillOrder",
-          args: [order.id, seenVersion, derived.params],
-          chainId,
-        }),
-    );
-    if (ok) router.push("/desk");
+    const params = derived.params;
+    const version = seenVersion;
+    const spender = { spender: deployment.orderBook, spenderName: "the order book", chainId, write: writeContractAsync };
+    const steps: FlowStep[] = [];
+    if (needs0) steps.push(approvalStep({ token: pool.token0, amount: derived.a0, ...spender }));
+    if (needs1) steps.push(approvalStep({ token: pool.token1, amount: derived.a1, ...spender }));
+    steps.push({
+      label: `Fill order ${order.id}`,
+      detail: `Opens your Syndicate with your ${formatUsd(derived.capitalUsd)}. The order's ${formatUsd(order.amountUsd)} joins as your first follower, paying you ${formatBps(order.feeBps)}.`,
+      pending: "Opening your Syndicate…",
+      send: () =>
+        writeContractAsync({ address: deployment.orderBook, abi: syndicateOrderBookAbi, functionName: "fillOrder", args: [order.id, version, params], chainId }),
+    });
+    void flow.start({
+      title: `Fill order ${order.id}`,
+      done: `Order ${order.id} filled`,
+      doneDetail: "Your new Syndicate is open, with its first follower. Manage it from the Desk.",
+      steps,
+      doneAction: { label: "Go to the Desk", onClick: () => router.push("/desk") },
+    });
   }
 
   return (
@@ -166,19 +171,12 @@ function FillForm({ order, pool }: { order: OrderRow; pool: PoolPricing }) {
             Use the new terms
           </Button>
         ) : (
-          <Button size="lg" className="w-full" disabled={!ready || tx.busy} onClick={submit}>
-            {tx.busy && <Spinner data-icon="inline-start" />}
-            {tx.status === "wallet"
-              ? "Confirm in your wallet"
-              : tx.status === "pending"
-                ? "Waiting for the network…"
-                : needs0
-                  ? `Allow Syndicate to use ${pool.token0.symbol}`
-                  : needs1
-                    ? `Allow Syndicate to use ${pool.token1.symbol}`
-                    : `Fill order ${order.id}`}
-          </Button>
+          <>
+            <FlowButton flow={flow} className="w-full" label={`Fill order ${order.id}`} disabled={!ready} onClick={submit} />
+            {ready && <FlowPlan steps={plan} />}
+          </>
         )}
+        <TxFlowDialog flow={flow} />
         <p className="text-[13px] text-muted-foreground">
           This opens a new Syndicate in the {pool.pairLabel} pool with your capital and the order&apos;s deposit in one position. The order&apos;s owner pays{" "}
           {formatBps(order.feeBps)}; your public fee applies to everyone who joins later.

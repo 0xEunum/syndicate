@@ -11,6 +11,7 @@ import { SkinRing, SkinRingLegend } from "@/components/skin-ring";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Paged } from "@/components/show-more";
+import { FlowButton, TxFlowDialog } from "@/components/tx-flow";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,6 +20,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { getDeployment } from "@/config/deployments";
 import { syndicateRouterAbi } from "@/generated/contracts";
 import { usePortfolio, type Position, type TokenAmount } from "@/hooks/use-portfolio";
+import { useTxFlow, type FlowStep } from "@/hooks/use-tx-flow";
 import { useTx } from "@/hooks/use-tx";
 import { useWriteContract } from "@/hooks/use-write-contract";
 import { DUST_USD, formatBps, formatToken, formatUsd, shortAddress } from "@/lib/format";
@@ -33,34 +35,44 @@ function status(p: Position) {
   return <Badge variant={p.row.inRange ? "soft" : "warn"}>{p.row.inRange ? "Open, in range" : "Open, out of range"}</Badge>;
 }
 
-/** Collects a follower's own fees without leaving: their net to them, the manager's fee to the manager. */
+/**
+ * Collects a follower's own fees without leaving: their net to them, the manager's fee to the manager. When new
+ * fees are waiting in the pool, they're pulled out first (collectFees), then split (settleFor): two transactions.
+ */
 function CollectFeesButton({ position, account }: { position: Position; account: `0x${string}` }) {
   const chainId = useChainId();
   const deployment = getDeployment(chainId);
   const { writeContractAsync } = useWriteContract();
-  const tx = useTx();
+  const flow = useTxFlow();
   if (!position.row.open) return null;
+  const pullFromPool = position.poolWaitingUsd >= DUST_USD;
+
+  function collect() {
+    if (!deployment) return;
+    const id = position.row.id;
+    const steps: FlowStep[] = [];
+    if (pullFromPool) {
+      steps.push({
+        label: "Collect from the pool",
+        detail: `Pulls Syndicate ${id}'s ${formatUsd(position.poolWaitingUsd)} of new fees out of the Uniswap position and splits them by shares.`,
+        pending: "Collecting from the pool…",
+        send: () => writeContractAsync({ address: deployment.router, abi: syndicateRouterAbi, functionName: "collectFees", args: [id], chainId }),
+      });
+    }
+    steps.push({
+      label: "Collect your fees",
+      detail: `Your share, about ${formatUsd(position.feesUsd)} after the manager's ${formatBps(position.cutBps)} fee, to your balance; the fee to the manager.`,
+      pending: "Collecting your fees…",
+      send: () => writeContractAsync({ address: deployment.router, abi: syndicateRouterAbi, functionName: "settleFor", args: [id, account], chainId }),
+    });
+    void flow.start({ title: "Collect your fees", done: "Fees collected", doneDetail: "They're in your balance. Withdraw with Claim all.", steps });
+  }
+
   return (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={tx.busy || position.feesUsd < DUST_USD}
-      onClick={() =>
-        deployment &&
-        tx.run({ pending: "Collecting your fees…", done: "Fees collected", doneDetail: "They're in your balance. Withdraw with Claim all." }, () =>
-          writeContractAsync({
-            address: deployment.router,
-            abi: syndicateRouterAbi,
-            functionName: "settleFor",
-            args: [position.row.id, account],
-            chainId,
-          }),
-        )
-      }
-    >
-      {tx.busy && <Spinner data-icon="inline-start" />}
-      Collect fees
-    </Button>
+    <>
+      <FlowButton flow={flow} size="sm" variant="outline" label="Collect fees" disabled={position.feesUsd < DUST_USD} onClick={collect} />
+      <TxFlowDialog flow={flow} />
+    </>
   );
 }
 
@@ -332,7 +344,7 @@ export function PortfolioView() {
             <p className="text-[13px] text-muted-foreground">
               {closedWaiting.length > 0 &&
                 `${closedWaiting.length === 1 ? "One Syndicate you followed has" : `${closedWaiting.length} Syndicates you followed have`} closed; your payout is waiting. `}
-              Fees still in the pool appear here once anyone collects them.
+              Fees include your share of new fees still in the pool; collecting pulls those out first.
             </p>
           </>
         )}

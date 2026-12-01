@@ -98,7 +98,7 @@ function MobileMenu({ pathname }: { pathname: string }) {
           })}
         </nav>
         <div className="flex flex-col gap-3 border-t pt-6">
-          <WalletButtons />
+          <WalletButtons stacked />
           <div className="flex items-center gap-2.5">
             <FaucetDialog />
             <ThemeToggle />
@@ -120,8 +120,8 @@ const LANDING_SECTIONS = [
 function LandingHeader() {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl items-center gap-x-8 px-4 py-3.5 sm:px-10">
-        <Link href="/" className="flex items-center gap-2.5 font-heading text-[23px] font-semibold">
+      <div className="mx-auto flex max-w-7xl items-center gap-x-8 px-4 py-3.5 max-sm:gap-x-3 sm:px-10">
+        <Link href="/" className="flex shrink-0 items-center gap-2.5 font-heading text-[23px] font-semibold max-sm:gap-2 max-sm:text-[20px]">
           <Logo />
           Syndicate
         </Link>
@@ -140,11 +140,14 @@ function LandingHeader() {
             Docs
           </a>
         </nav>
-        <div className="ml-auto flex items-center gap-2.5 lg:ml-0">
-          <ThemeToggle />
-          <Button render={<Link href="/app" />}>
+        <div className="ml-auto flex items-center gap-2.5 max-sm:gap-1.5 lg:ml-0">
+          {/* The smallest phones (under 360px) don't fit it next to "Launch app"; the system theme applies. */}
+          <span className="max-[359px]:hidden">
+            <ThemeToggle />
+          </span>
+          <Button render={<Link href="/app" />} className="max-sm:px-3.5">
             Launch app
-            <ArrowRightIcon data-icon="inline-end" />
+            <ArrowRightIcon data-icon="inline-end" className="max-sm:hidden" />
           </Button>
         </div>
       </div>
@@ -157,7 +160,7 @@ export function SiteHeader() {
   if (pathname === "/") return <LandingHeader />;
 
   return (
-    <header className="border-b bg-background">
+    <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur-md">
       <div className="mx-auto flex max-w-7xl items-center gap-x-8 px-4 py-4 sm:px-10">
         <Link href="/" className="flex items-center gap-2.5 font-heading text-[23px] font-semibold">
           <Logo />

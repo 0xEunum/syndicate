@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { getAbiItem, type Address } from "viem";
+import { getAbiItem, type Address, type Hex } from "viem";
 import { useChainId, usePublicClient } from "wagmi";
 
 import { getDeployment } from "@/config/deployments";
@@ -9,13 +9,28 @@ import { eventLogs } from "@/lib/indexer";
 import { scanLogs } from "@/lib/logs";
 import { syndicateOrderBookAbi, syndicateRouterAbi } from "@/generated/contracts";
 
-export type ActivityItem =
-  | { kind: "opened"; block: bigint; time: number; viaOrder?: bigint }
-  | { kind: "joined"; block: bigint; time: number; user: Address; shares: bigint; cutBps: number }
-  | { kind: "left"; block: bigint; time: number; user: Address; shares: bigint }
-  | { kind: "rebalanced"; block: bigint; time: number; tickLower: number; tickUpper: number }
-  | { kind: "fees"; block: bigint; time: number; fees0: bigint; fees1: bigint }
-  | { kind: "closed"; block: bigint; time: number; autoExit: boolean };
+/** Fees collected from the pool (and split) in the same transaction as the row's action. */
+export type CollectedFees = { fees0: bigint; fees1: bigint };
+
+type Base = { block: bigint; logIndex: number; time: number; tx: Hex; fees?: CollectedFees };
+
+/**
+ * One row of a Syndicate's history. Every change to the position collects the fees waiting in the pool first
+ * (FeesDistributed in the same transaction); those are folded into the action's row as `fees`, so "fees" rows are
+ * only standalone collections.
+ */
+export type ActivityItem = Base &
+  (
+    | { kind: "opened"; viaOrder?: bigint }
+    | { kind: "joined"; user: Address; shares: bigint; cutBps: number }
+    | { kind: "left"; user: Address; shares: bigint }
+    | { kind: "manager-added"; shares: bigint }
+    | { kind: "manager-withdrew"; shares: bigint }
+    | { kind: "rebalanced"; tickLower: number; tickUpper: number }
+    | { kind: "terms"; cutBps: number; minJoinValue: bigint }
+    | { kind: "fees"; fees0: bigint; fees1: bigint }
+    | { kind: "closed"; autoExit: boolean }
+  );
 
 export type FollowerSummary = { address: Address; shares: bigint; cutBps: number };
 
@@ -53,7 +68,7 @@ export function useSyndicateActivity(id: bigint | undefined, leader: Address | u
             scanLogs({ key: `${chainId}:${id}:${name}`, chainId, fromBlock: deployment.fromBlock, latestBlock: () => client.getBlockNumber(), fetch }),
         });
       const router = { address: deployment.router, args: { syndicateId: id } } as const;
-      const [opened, joined, left, rebalanced, fees, closed, filled] = await Promise.all([
+      const [opened, joined, left, rebalanced, fees, closed, filled, terms] = await Promise.all([
         scan("SyndicateOpened", (fromBlock, toBlock) =>
           client.getLogs({ ...router, fromBlock, toBlock, event: getAbiItem({ abi: syndicateRouterAbi, name: "SyndicateOpened" }) }),
         ),
@@ -82,11 +97,14 @@ export function useSyndicateActivity(id: bigint | undefined, leader: Address | u
           }),
           "SyndicateOrderBook",
         ),
+        scan("PublicTermsUpdated", (fromBlock, toBlock) =>
+          client.getLogs({ ...router, fromBlock, toBlock, event: getAbiItem({ abi: syndicateRouterAbi, name: "PublicTermsUpdated" }) }),
+        ),
       ]);
 
       // Event times: indexed events carry their block's timestamp; RPC logs (local Anvil) need one getBlock per
       // block, cached across refreshes since a block's time never changes.
-      const all = [...opened, ...joined, ...left, ...rebalanced, ...fees, ...closed] as { blockNumber: bigint; timestamp?: bigint }[];
+      const all = [...opened, ...joined, ...left, ...rebalanced, ...fees, ...closed, ...terms] as { blockNumber: bigint; timestamp?: bigint }[];
       const times = new Map<bigint, number>();
       for (const l of all) if (typeof l.timestamp === "bigint") times.set(l.blockNumber, Number(l.timestamp));
       const missing = [...new Set(all.map((l) => l.blockNumber))].filter((b) => !times.has(b));
@@ -101,32 +119,56 @@ export function useSyndicateActivity(id: bigint | undefined, leader: Address | u
       const t = (b: bigint) => times.get(b) ?? 0;
       const viaOrder = filled[0]?.args.orderId;
 
-      const items: ActivityItem[] = [
-        ...opened.map((l) => ({ kind: "opened" as const, block: l.blockNumber, time: t(l.blockNumber), viaOrder })),
-        // The manager's own top-ups also emit Joined; only followers count as joins here.
-        ...joined
-          .filter((l) => l.args.user && l.args.user.toLowerCase() !== leader.toLowerCase())
-          .map((l) => ({
-            kind: "joined" as const,
-            block: l.blockNumber,
-            time: t(l.blockNumber),
-            user: l.args.user as Address,
-            shares: l.args.shares ?? 0n,
-            cutBps: l.args.cutBps ?? 0,
-          })),
-        ...left
-          .filter((l) => l.args.user && l.args.user.toLowerCase() !== leader.toLowerCase())
-          .map((l) => ({ kind: "left" as const, block: l.blockNumber, time: t(l.blockNumber), user: l.args.user as Address, shares: l.args.shares ?? 0n })),
-        ...rebalanced.map((l) => ({
-          kind: "rebalanced" as const,
-          block: l.blockNumber,
-          time: t(l.blockNumber),
-          tickLower: l.args.tickLower ?? 0,
-          tickUpper: l.args.tickUpper ?? 0,
-        })),
-        ...fees.map((l) => ({ kind: "fees" as const, block: l.blockNumber, time: t(l.blockNumber), fees0: l.args.fees0 ?? 0n, fees1: l.args.fees1 ?? 0n })),
-        ...closed.map((l) => ({ kind: "closed" as const, block: l.blockNumber, time: t(l.blockNumber), autoExit: l.args.reason === CLOSE_AUTO_EXIT })),
-      ].sort((a, b) => (a.block === b.block ? 0 : a.block > b.block ? -1 : 1));
+      const isLeader = (user: Address | undefined) => Boolean(user && user.toLowerCase() === leader.toLowerCase());
+      type Log = { blockNumber: bigint; logIndex: number | null; transactionHash: Hex | null };
+      const base = (l: Log): Base => ({ block: l.blockNumber, logIndex: l.logIndex ?? 0, time: t(l.blockNumber), tx: (l.transactionHash ?? "0x") as Hex });
+      const openTxs = new Set(opened.map((l) => l.transactionHash));
+
+      const actions: ActivityItem[] = [
+        ...opened.map((l) => ({ ...base(l), kind: "opened" as const, viaOrder })),
+        // The manager's own top-ups and withdrawals also emit Joined and Left: shown as the manager's rows.
+        ...joined.map((l) =>
+          isLeader(l.args.user)
+            ? { ...base(l), kind: "manager-added" as const, shares: l.args.shares ?? 0n }
+            : { ...base(l), kind: "joined" as const, user: l.args.user as Address, shares: l.args.shares ?? 0n, cutBps: l.args.cutBps ?? 0 },
+        ),
+        ...left.map((l) =>
+          isLeader(l.args.user)
+            ? { ...base(l), kind: "manager-withdrew" as const, shares: l.args.shares ?? 0n }
+            : { ...base(l), kind: "left" as const, user: l.args.user as Address, shares: l.args.shares ?? 0n },
+        ),
+        ...rebalanced.map((l) => ({ ...base(l), kind: "rebalanced" as const, tickLower: l.args.tickLower ?? 0, tickUpper: l.args.tickUpper ?? 0 })),
+        // Opening also sets the first terms: only later changes are news.
+        ...terms
+          .filter((l) => !openTxs.has(l.transactionHash))
+          .map((l) => ({ ...base(l), kind: "terms" as const, cutBps: l.args.cutBps ?? 0, minJoinValue: l.args.minJoinValue ?? 0n })),
+        ...closed.map((l) => ({ ...base(l), kind: "closed" as const, autoExit: l.args.reason === CLOSE_AUTO_EXIT })),
+      ];
+
+      // Fold each fee collection into the action that triggered it: the router collects first, then acts, so it's
+      // the next action in the same transaction (or, failing that, the one just before). A collection on its own
+      // (collectFees) keeps its own row.
+      const claimed = new Set<ActivityItem>();
+      const standalone: ActivityItem[] = [];
+      for (const l of fees) {
+        const f = { fees0: l.args.fees0 ?? 0n, fees1: l.args.fees1 ?? 0n };
+        const at = l.logIndex ?? 0;
+        const sameTx = actions.filter((a) => a.tx === l.transactionHash && !claimed.has(a));
+        const after = sameTx.filter((a) => a.logIndex > at).sort((x, y) => x.logIndex - y.logIndex)[0];
+        const before = sameTx.filter((a) => a.logIndex < at).sort((x, y) => y.logIndex - x.logIndex)[0];
+        const target = after ?? before;
+        if (target) {
+          target.fees = f;
+          claimed.add(target);
+        } else {
+          standalone.push({ ...base(l), kind: "fees" as const, ...f });
+        }
+      }
+
+      // Newest first; within a transaction, in event order reversed (so it reads top-down like the rest).
+      const items: ActivityItem[] = [...actions, ...standalone].sort((a, b) =>
+        a.block === b.block ? b.logIndex - a.logIndex : a.block > b.block ? -1 : 1,
+      );
 
       // Current followers: everyone who joined, minus those who've fully left (net shares from the events).
       const net = new Map<string, { address: Address; shares: bigint; cutBps: number }>();

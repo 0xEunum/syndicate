@@ -18,8 +18,9 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFollowers } from "@/hooks/use-followers";
 import { useSyndicate, type SyndicateRow } from "@/hooks/use-market";
+import { usePoolFees } from "@/hooks/use-pool-fees";
 import { useSyndicateActivity, type ActivityItem } from "@/hooks/use-syndicate-activity";
-import { formatBps, formatPrice, formatSignedUsd, formatUsd, shortAddress } from "@/lib/format";
+import { formatBps, formatPrice, formatSignedUsd, formatUsd, shortAddress, DUST_USD } from "@/lib/format";
 import { formatDate, timeAgo } from "@/lib/time";
 import { sqrtPriceAtTick, token0PriceInToken1 } from "@/lib/uniswap";
 
@@ -41,31 +42,56 @@ function tickToBasePrice(row: SyndicateRow, tick: number) {
   return baseIs0 ? p * pool.usdPerToken1 : p > 0 ? pool.usdPerToken0 / p : 0;
 }
 
-function describe(item: ActivityItem, row: SyndicateRow): { text: string; amount?: string } {
+function feesUsd(f: { fees0: bigint; fees1: bigint }, row: SyndicateRow) {
+  return (
+    Number(formatUnits(f.fees0, row.pool.token0.decimals)) * row.pool.usdPerToken0 +
+    Number(formatUnits(f.fees1, row.pool.token1.decimals)) * row.pool.usdPerToken1
+  );
+}
+
+function describeAction(item: ActivityItem, row: SyndicateRow): { text: string; amount?: string } {
   const perShareUsd = row.totalShares > 0n ? row.sizeUsd / Number(row.totalShares) : 0;
+  // Shares priced at today's value per share; a closed Syndicate has no shares left to price them, so no amount.
+  const worth = (shares: bigint) => (perShareUsd > 0 ? formatUsd(Number(shares) * perShareUsd) : undefined);
   switch (item.kind) {
     case "opened":
       return {
         text: item.viaOrder ? `Opened by filling order ${item.viaOrder}, first follower at their own fee` : "Opened by the manager",
       };
     case "joined":
-      return { text: `${shortAddress(item.user)} joined at a ${formatBps(item.cutBps)} fee`, amount: formatUsd(Number(item.shares) * perShareUsd) };
+      return { text: `${shortAddress(item.user)} joined at a ${formatBps(item.cutBps)} fee`, amount: worth(item.shares) };
     case "left":
-      return { text: `${shortAddress(item.user)} took money out`, amount: formatUsd(Number(item.shares) * perShareUsd) };
+      return { text: `${shortAddress(item.user)} took money out`, amount: worth(item.shares) };
+    case "manager-added":
+      return { text: "Manager added more of their own capital", amount: worth(item.shares) };
+    case "manager-withdrew":
+      return { text: "Manager took some of their own capital out", amount: worth(item.shares) };
     case "rebalanced": {
       const lo = tickToBasePrice(row, item.tickLower);
       const hi = tickToBasePrice(row, item.tickUpper);
       return { text: `Manager moved the range to ${formatPrice(Math.min(lo, hi))} to ${formatPrice(Math.max(lo, hi))}` };
     }
-    case "fees": {
-      const usd =
-        Number(formatUnits(item.fees0, row.pool.token0.decimals)) * row.pool.usdPerToken0 +
-        Number(formatUnits(item.fees1, row.pool.token1.decimals)) * row.pool.usdPerToken1;
-      return { text: "Fees collected and split", amount: formatUsd(usd) };
-    }
+    case "terms":
+      return {
+        text: `Manager set the fee for new followers to ${formatBps(item.cutBps)}, ${
+          item.minJoinValue > 0n
+            ? `minimum join ${formatUsd(Number(formatUnits(item.minJoinValue, row.pool.token1.decimals)) * row.pool.usdPerToken1)}`
+            : "no minimum to join"
+        }. Followers already in keep theirs`,
+      };
+    case "fees":
+      return { text: "Fees collected from the pool and split", amount: formatUsd(feesUsd(item, row)) };
     case "closed":
       return { text: item.autoExit ? "Auto-exited: the manager went below their floor and everyone was paid out" : "Closed by the manager" };
   }
+}
+
+/** A row's text, with the fees its transaction collected from the pool (when worth a cent). */
+function describe(item: ActivityItem, row: SyndicateRow): { text: string; amount?: string } {
+  const d = describeAction(item, row);
+  const collected = item.fees ? feesUsd(item.fees, row) : 0;
+  if (item.kind === "fees" || collected < DUST_USD) return d;
+  return { ...d, text: `${d.text}, collecting ${formatUsd(collected)} in fees first` };
 }
 
 function SidePanel({ row }: { row: SyndicateRow }) {
@@ -107,6 +133,8 @@ export function SyndicateView() {
   const id = parseId(params.id);
   const { market, row } = useSyndicate(id);
   const activity = useSyndicateActivity(row?.id, row?.leader);
+  const poolFees = usePoolFees(row ? [row] : []);
+  const waiting = (row && poolFees.data?.get(row.id)?.usd) || 0;
   const leaders = useMemo(() => new Map(row ? [[row.id, row.leader] as const] : []), [row]);
   const followerData = useFollowers(leaders);
 
@@ -253,7 +281,10 @@ export function SyndicateView() {
             </div>
             <LiquidityChart pool={row.pool} tickLower={row.tickLower} tickUpper={row.tickUpper} rangeLabel="This Syndicate's range" />
             <p className="text-[13px] text-muted-foreground">
-              Fees shown up to the last collection; new fees wait in the pool until anyone collects them. Rebalanced{" "}
+              {waiting >= DUST_USD
+                ? `Fees shown up to the last collection; about ${formatUsd(waiting)} more is waiting in the pool until anyone collects it. `
+                : "Fees shown up to the last collection; new fees wait in the pool until anyone collects them. "}
+              Rebalanced{" "}
               {row.rebalanceCount} time{row.rebalanceCount === 1 ? "" : "s"}.
             </p>
           </section>
@@ -273,7 +304,7 @@ export function SyndicateView() {
                     <li key={`${item.block}-${i}`} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b py-3 last:border-b-0">
                       <span className="w-[72px] shrink-0 text-[13px] text-muted-foreground">{timeAgo(item.time)}</span>
                       <span className="min-w-0 flex-[1_1_220px]">{text}</span>
-                      {amount && <span className="font-heading font-medium">{amount}</span>}
+                      {amount && <span className="font-heading font-medium max-sm:pl-[88px]">{amount}</span>}
                     </li>
                   );
                 })}

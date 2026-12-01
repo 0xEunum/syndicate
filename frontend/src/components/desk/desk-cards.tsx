@@ -16,6 +16,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Paged } from "@/components/show-more";
+import { FlowButton, TxFlowDialog } from "@/components/tx-flow";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
@@ -25,6 +26,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { getDeployment } from "@/config/deployments";
 import { syndicateHookAbi, syndicateRouterAbi } from "@/generated/contracts";
 import type { SyndicateRow } from "@/hooks/use-market";
+import { usePoolFees } from "@/hooks/use-pool-fees";
+import { useTxFlow, type FlowStep } from "@/hooks/use-tx-flow";
 import { useTx } from "@/hooks/use-tx";
 import { useWriteContract } from "@/hooks/use-write-contract";
 import { DUST_USD, formatBps, formatUsd, shortAddress } from "@/lib/format";
@@ -255,7 +258,7 @@ export function FeesCard({ row, followers }: { row: SyndicateRow; followers: Add
   const chainId = useChainId();
   const deployment = getDeployment(chainId);
   const { writeContractAsync } = useWriteContract();
-  const tx = useTx();
+  const flow = useTxFlow();
   const { pool } = row;
   const reads = useReadContracts({
     contracts: deployment
@@ -266,21 +269,63 @@ export function FeesCard({ row, followers }: { row: SyndicateRow; followers: Add
       : [],
     query: { enabled: Boolean(deployment && followers.length), refetchInterval: 5_000 },
   });
+  // Fees still inside the Uniswap position: split by shares when collected, so each follower's part (and the
+  // manager's cut of it) can be shown now.
+  const waitingUsd = usePoolFees([row]).data?.get(row.id)?.usd ?? 0;
+  const shareOf = (shares: bigint) => (row.totalShares > 0n ? Number(shares) / Number(row.totalShares) : 0);
   const perShareUsd = row.totalShares > 0n ? row.sizeUsd / Number(row.totalShares) : 0;
   const rows = followers.map((address, i) => {
     const cut = reads.data?.[i * 2]?.result as readonly [bigint, bigint] | undefined;
     const f = reads.data?.[i * 2 + 1]?.result as { shares: bigint; cutBps: number } | undefined;
-    const cutUsd = cut
+    const collectedUsd = cut
       ? Number(formatUnits(cut[0], pool.token0.decimals)) * pool.usdPerToken0 + Number(formatUnits(cut[1], pool.token1.decimals)) * pool.usdPerToken1
       : 0;
-    return { address, cutUsd, feeBps: f?.cutBps ?? 0, stakeUsd: f ? Number(f.shares) * perShareUsd : 0 };
+    const fromPoolUsd = f ? waitingUsd * shareOf(f.shares) * (f.cutBps / 10_000) : 0;
+    return { address, cutUsd: collectedUsd + fromPoolUsd, feeBps: f?.cutBps ?? 0, stakeUsd: f ? Number(f.shares) * perShareUsd : 0 };
   });
   const total = rows.reduce((s, r) => s + r.cutUsd, 0);
+  const ownFromPoolUsd = waitingUsd * shareOf(row.leaderShares);
+  const pullFromPool = waitingUsd >= DUST_USD;
+
+  function collectAll() {
+    if (!deployment) return;
+    const id = row.id;
+    const list = followers;
+    const steps: FlowStep[] = [];
+    if (pullFromPool) {
+      steps.push({
+        label: "Collect from the pool",
+        detail: `Pulls the ${formatUsd(waitingUsd)} of new fees out of the Uniswap position and splits them by shares. Your own share goes straight to your balance.`,
+        pending: "Collecting from the pool…",
+        send: () => writeContractAsync({ address: deployment.router, abi: syndicateRouterAbi, functionName: "collectFees", args: [id], chainId }),
+      });
+    }
+    if (list.length > 0) {
+      steps.push({
+        label: `Collect from ${list.length} follower${list.length === 1 ? "" : "s"}`,
+        detail: "Your fee from each follower to your balance, and each follower's own share to theirs.",
+        pending: "Collecting your fees…",
+        send: () => writeContractAsync({ address: deployment.router, abi: syndicateRouterAbi, functionName: "settleMany", args: [id, list], chainId }),
+      });
+    }
+    void flow.start({ title: "Collect your fees", done: "Fees collected", doneDetail: "They're in your balance. Withdraw with Claim all.", steps });
+  }
 
   return (
     <Card title={<span className="flex items-center justify-between gap-3">Fees from followers <span className="font-heading text-xl font-medium text-highlight">{formatUsd(total)}</span></span>}>
       {followers.length === 0 ? (
-        <p className="text-muted-foreground">No followers yet. When people join, your fee from each of them shows up here.</p>
+        <>
+          <p className="text-muted-foreground">No followers yet. When people join, your fee from each of them shows up here.</p>
+          {pullFromPool && (
+            <>
+              <p className="text-[13px]">
+                About <strong className="font-heading font-medium">{formatUsd(waitingUsd)}</strong> in fees from your own capital is waiting in the
+                pool.
+              </p>
+              <FlowButton flow={flow} size="default" label={`Collect ${formatUsd(waitingUsd)}`} onClick={collectAll} />
+            </>
+          )}
+        </>
       ) : (
         <>
           <Paged items={rows}>
@@ -309,23 +354,21 @@ export function FeesCard({ row, followers }: { row: SyndicateRow; followers: Add
           </Table>
           )}
           </Paged>
-          <TxButton
-            tx={tx}
-            label={`Collect all ${formatUsd(total)}`}
-            disabled={total < DUST_USD}
-            onClick={() =>
-              deployment &&
-              tx.run({ pending: "Collecting your fees…", done: "Fees collected", doneDetail: "They're in your balance. Withdraw with Claim all." }, () =>
-                writeContractAsync({ address: deployment.router, abi: syndicateRouterAbi, functionName: "settleMany", args: [row.id, followers], chainId }),
-              )
-            }
-          />
+          <FlowButton flow={flow} size="default" label={`Collect all ${formatUsd(total)}`} disabled={total < DUST_USD && !pullFromPool} onClick={collectAll} />
+          {pullFromPool && (
+            <p className="text-[13px]">
+              About <strong className="font-heading font-medium">{formatUsd(waitingUsd)}</strong> in new fees is waiting in the pool. Collecting
+              pulls it out first (one extra transaction): your cut from followers is included above, and your own share, about{" "}
+              {formatUsd(ownFromPoolUsd)}, goes straight to your balance.
+            </p>
+          )}
           <p className="text-[13px] text-muted-foreground">
-            One transaction for all {followers.length} followers. Also collected automatically whenever a follower adds more or leaves. Fees still
-            in the pool appear after anyone collects them.
+            One transaction for all {followers.length} followers: each follower&apos;s own share goes to their balance at the same time, ready for
+            them to withdraw. Also collected automatically whenever a follower adds more or leaves.
           </p>
         </>
       )}
+      <TxFlowDialog flow={flow} />
     </Card>
   );
 }

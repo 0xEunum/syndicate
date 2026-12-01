@@ -82,7 +82,7 @@ function HeroVisual() {
       <div className="pointer-events-none absolute inset-6 rounded-full bg-[radial-gradient(circle,rgb(202_64_127/0.28),transparent_62%)]" aria-hidden="true" />
       <div className="relative md:absolute md:top-[70px] md:left-[60px]">
         <SkinRing managerPct={72} floorPct={30} size={400} thickness={11} label="72%" sublabel="the manager's own" className="hidden md:block" />
-        <SkinRing managerPct={72} floorPct={30} size={280} thickness={12} label="72%" sublabel="the manager's own" className="md:hidden" />
+        <SkinRing managerPct={72} floorPct={30} size={280} thickness={12} label="72%" sublabel="manager's own" className="md:hidden" />
       </div>
       <div className="relative grid w-full grid-cols-1 gap-2.5 sm:grid-cols-3 md:contents">
         <FloatCard
@@ -180,29 +180,32 @@ function BrowserFrame({ src, url, alt, small }: { src: string; url: string; alt:
         <span className="size-2.5 rounded-full bg-track" />
         <span className="ml-3 truncate rounded-md bg-muted px-3 py-0.5 text-[12px] text-muted-foreground">syndicate / {url}</span>
       </div>
-      <Image
-        src={`/landing/${src}-dark.png`}
-        alt={alt}
-        width={2160}
-        height={1350}
-        className="hidden w-full dark:block"
-        sizes="(min-width: 1024px) 900px, 100vw"
-      />
-      <Image
-        src={`/landing/${src}-light.png`}
-        alt={alt}
-        width={2160}
-        height={1350}
-        className="w-full dark:hidden"
-        sizes="(min-width: 1024px) 900px, 100vw"
-      />
+      {/* Phones: the left part of the screen at a readable size, cropped by the frame. */}
+      <div className="max-sm:aspect-[5/4] max-sm:overflow-hidden">
+        <Image
+          src={`/landing/${src}-dark.png`}
+          alt={alt}
+          width={2160}
+          height={1350}
+          className="hidden w-full max-sm:w-[170%] max-sm:max-w-none dark:block"
+          sizes="(min-width: 1024px) 900px, 170vw"
+        />
+        <Image
+          src={`/landing/${src}-light.png`}
+          alt={alt}
+          width={2160}
+          height={1350}
+          className="w-full max-sm:w-[170%] max-sm:max-w-none dark:hidden"
+          sizes="(min-width: 1024px) 900px, 170vw"
+        />
+      </div>
     </figure>
   );
 }
 
 function Problem({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border bg-card p-7">
+    <div className="flex flex-col gap-3 rounded-2xl border bg-card p-6 sm:p-7">
       <span className="grid size-9 place-items-center rounded-xl bg-warn/30 text-highlight">
         <XIcon className="size-4" />
       </span>
@@ -232,7 +235,7 @@ function Bars({ lo, hi, price, n = 28 }: { lo: number; hi: number; price: number
 function Step({ n, title, visual, children }: { n: number; title: string; visual: ReactNode; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid h-[190px] place-items-center overflow-hidden rounded-2xl border bg-card p-6">{visual}</div>
+      <div className="grid h-[190px] place-items-center overflow-hidden rounded-2xl border bg-card p-6 max-sm:h-auto max-sm:min-h-[190px] max-sm:p-5">{visual}</div>
       <div className="flex gap-3.5">
         <span className="pt-1 font-heading text-[15px] font-semibold text-highlight">0{n}</span>
         <div className="flex flex-col gap-1.5">
@@ -260,7 +263,7 @@ function Guarantee({ title, children }: { title: string; children: ReactNode }) 
 
 function Side({ eyebrow, title, items, cta }: { eyebrow: string; title: string; items: string[]; cta: ReactNode }) {
   return (
-    <div className="flex flex-col gap-5 rounded-3xl border bg-card p-8 sm:p-9">
+    <div className="flex flex-col gap-5 rounded-3xl border bg-card p-6 sm:p-9">
       <Eyebrow>{eyebrow}</Eyebrow>
       <h3 className="text-[28px] leading-tight font-semibold sm:text-[32px]">{title}</h3>
       <ul className="flex flex-col gap-3 text-[16px] leading-normal">
@@ -343,7 +346,7 @@ export function LandingView() {
           <span className="w-fit rounded-full border border-primary/45 bg-primary/12 px-3.5 py-1.5 text-[13.5px] text-highlight">
             A Uniswap v4 hook · UHI-11
           </span>
-          <h1 className="text-[44px] leading-[1.02] font-semibold tracking-[-0.02em] sm:text-[66px]">
+          <h1 className="text-[40px] leading-[1.02] font-semibold tracking-[-0.02em] sm:text-[66px]">
             Copy the best LPs.
             <br />
             <span className="text-highlight">Only if their money</span>
@@ -396,17 +399,17 @@ export function LandingView() {
       {/* How it works */}
       <section
         id="how-it-works"
-        className="mt-28 flex scroll-mt-24 flex-col gap-11 rounded-[28px] border bg-card bg-[image:linear-gradient(180deg,rgb(202_64_127/0.12),transparent_60%)] p-7 sm:mt-32 sm:p-12"
+        className="mt-28 flex scroll-mt-24 flex-col gap-11 rounded-[28px] border bg-card bg-[image:linear-gradient(180deg,rgb(202_64_127/0.12),transparent_60%)] p-5 sm:mt-32 sm:p-12"
       >
         <Reveal>
           <SectionTitle eyebrow="How it works">One position. Everyone in it together.</SectionTitle>
         </Reveal>
-        <Reveal className="grid gap-8 md:grid-cols-3 md:gap-6">
+        <Reveal className="grid gap-8 max-sm:[&>*]:min-w-0 md:grid-cols-3 md:gap-6">
           <Step
             n={1}
             title="A manager opens a Syndicate"
             visual={
-              <div className="flex items-center gap-6">
+              <div className="flex items-center gap-6 max-sm:flex-wrap max-sm:justify-center max-sm:gap-4">
                 <SkinRing managerPct={100} floorPct={30} size={120} thickness={14} />
                 <dl className="flex flex-col gap-1 text-sm">
                   <dt className="text-muted-foreground">Own capital</dt>
@@ -476,7 +479,7 @@ export function LandingView() {
 
       {/* The floor */}
       <Reveal className="mt-28 sm:mt-32">
-        <section className="flex flex-col items-center gap-10 rounded-[28px] border bg-card bg-[image:linear-gradient(180deg,rgb(202_64_127/0.12),transparent_60%)] p-8 sm:p-14 md:flex-row md:gap-14">
+        <section className="flex flex-col items-center gap-10 rounded-[28px] border bg-card bg-[image:linear-gradient(180deg,rgb(202_64_127/0.12),transparent_60%)] p-6 sm:p-14 md:flex-row md:gap-14">
           <SkinRing managerPct={30} floorPct={30} size={280} thickness={11} label="30%" sublabel="at the floor" className="shrink-0" />
           <div className="flex max-w-[560px] flex-col gap-4">
             <Eyebrow>The floor</Eyebrow>
@@ -534,7 +537,7 @@ export function LandingView() {
       {/* Why a hook */}
       <section
         id="why-a-hook"
-        className="mt-28 grid scroll-mt-24 gap-10 rounded-[28px] border bg-card bg-[image:linear-gradient(180deg,rgb(202_64_127/0.12),transparent_60%)] p-7 sm:mt-32 sm:p-12 lg:grid-cols-[400px_1fr] lg:gap-16"
+        className="mt-28 grid scroll-mt-24 gap-10 rounded-[28px] border bg-card bg-[image:linear-gradient(180deg,rgb(202_64_127/0.12),transparent_60%)] p-5 sm:mt-32 sm:p-12 lg:grid-cols-[400px_1fr] lg:gap-16"
       >
         <Reveal className="flex flex-col gap-4">
           <Eyebrow>Why a hook</Eyebrow>

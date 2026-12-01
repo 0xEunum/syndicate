@@ -4,24 +4,25 @@ import { useQuery } from "@tanstack/react-query";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { ArrowDownUpIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
-import { erc20Abi, formatUnits } from "viem";
+import { formatUnits } from "viem";
 import { useAccount, useChainId, usePublicClient } from "wagmi";
 
 import { LiquidityChart } from "@/components/liquidity-chart";
 import { PoolSelect, sortPools } from "@/components/pool-select";
+import { FlowButton, FlowPlan, TxFlowDialog } from "@/components/tx-flow";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
 import { demoPoolKey, getDeployment } from "@/config/deployments";
 import { poolSwapTestAbi } from "@/generated/contracts";
 import { useMarket, type PoolPricing, type SyndicateRow } from "@/hooks/use-market";
 import { usePoolReader } from "@/hooks/use-pool-reader";
-import { useTx } from "@/hooks/use-tx";
+import { useTxFlow, type FlowStep } from "@/hooks/use-tx-flow";
 import { useWalletTokens } from "@/hooks/use-wallet-tokens";
 import { useWriteContract } from "@/hooks/use-write-contract";
+import { approvalStep } from "@/lib/flow-steps";
 import { formatPrice, formatToken, formatUsd } from "@/lib/format";
 import { parseAmount } from "@/lib/setup";
 import { estimateSwap, poolIdOf, splitBalanceDelta, token0PriceInToken1 } from "@/lib/uniswap";
@@ -45,7 +46,7 @@ function SwapCard({ pool }: { pool: PoolPricing }) {
   const reader = usePoolReader();
   const { address: account, isConnected } = useAccount();
   const { writeContractAsync } = useWriteContract();
-  const tx = useTx();
+  const flow = useTxFlow();
   const [sellBase, setSellBase] = useState(false);
   const [input, setInput] = useState("");
   const [slippage, setSlippage] = useState("0.5");
@@ -111,30 +112,30 @@ function SwapCard({ pool }: { pool: PoolPricing }) {
   else if (!(slip > 0 && slip <= 50)) problem = "Slippage must be above 0% and at most 50%.";
   else if (Math.abs(impactPct) > slip) problem = `This would move the price about ${Math.abs(impactPct).toFixed(2)}%, more than your ${slip}% limit, so only part would fill. Raise the limit or swap less.`;
 
-  async function swap() {
+  function swap() {
     if (!deployment || !sqrtLimit) return;
+    const [amount, limit, outText] = [amountIn, sqrtLimit, formatToken(amountOut, tokenOut.decimals, tokenOut.symbol)];
+    const inText = formatToken(amount, tokenIn.decimals, tokenIn.symbol);
+    const steps: FlowStep[] = [];
     if (!approved) {
-      await tx.run({ pending: `Allowing ${tokenIn.symbol}…`, done: `${tokenIn.symbol} allowed` }, () =>
-        writeContractAsync({ address: tokenIn.address, abi: erc20Abi, functionName: "approve", args: [deployment.swapRouter, amountIn], chainId }),
+      steps.push(
+        approvalStep({ token: tokenIn, amount, spender: deployment.swapRouter, spenderName: "Uniswap's swap router", chainId, write: writeContractAsync }),
       );
-      return;
     }
-    const ok = await tx.run(
-      {
-        pending: "Swapping…",
-        done: "Swapped",
-        doneDetail: `${formatToken(amountIn, tokenIn.decimals, tokenIn.symbol)} for about ${formatToken(amountOut, tokenOut.decimals, tokenOut.symbol)}.`,
-      },
-      () =>
+    steps.push({
+      label: "Swap",
+      detail: `${inText} for about ${outText}. Stops at your ${slip}% price limit instead of filling worse.`,
+      pending: "Swapping…",
+      send: () =>
         writeContractAsync({
           address: deployment.swapRouter,
           abi: poolSwapTestAbi,
           functionName: "swap",
-          args: [pool.key, { zeroForOne, amountSpecified: -amountIn, sqrtPriceLimitX96: sqrtLimit }, { takeClaims: false, settleUsingBurn: false }, "0x"],
+          args: [pool.key, { zeroForOne, amountSpecified: -amount, sqrtPriceLimitX96: limit }, { takeClaims: false, settleUsingBurn: false }, "0x"],
           chainId,
         }),
-    );
-    if (ok) setInput("");
+    });
+    void flow.start({ title: `Swap ${tokenIn.symbol} for ${tokenOut.symbol}`, done: "Swapped", doneDetail: `${inText} for about ${outText}.`, steps, onDone: () => setInput("") });
   }
 
   return (
@@ -204,20 +205,15 @@ function SwapCard({ pool }: { pool: PoolPricing }) {
           )}
         </ConnectButton.Custom>
       ) : (
-        <Button size="lg" className="w-full" disabled={amountIn === 0n || Boolean(problem) || tx.busy || !live.data} onClick={swap}>
-          {tx.busy && <Spinner data-icon="inline-start" />}
-          {tx.status === "wallet"
-            ? "Confirm in your wallet"
-            : tx.status === "pending"
-              ? "Waiting for the network…"
-              : amountIn > 0n && !approved
-                ? `Allow the swap router to use ${tokenIn.symbol}`
-                : "Swap"}
-        </Button>
+        <>
+          <FlowButton flow={flow} className="w-full" label="Swap" disabled={amountIn === 0n || Boolean(problem) || !live.data} onClick={swap} />
+          {amountIn > 0n && !problem && <FlowPlan steps={approved ? [] : [`allow ${tokenIn.symbol}`, "swap"]} />}
+        </>
       )}
       <p className="text-[13px] text-muted-foreground">
         {exact.data ? "Exact quote from simulating your swap." : "Estimated from the pool's current liquidity; exact once the token is allowed."}
       </p>
+      <TxFlowDialog flow={flow} />
     </section>
   );
 }
@@ -236,9 +232,9 @@ function PoolInfo({ pool, syndicates }: { pool: PoolPricing; syndicates: Syndica
           ["Syndicates here", String(here.length)],
           ["Their capital", formatUsd(capital, { compactAbove: 1e6 })],
         ].map(([label, value]) => (
-          <div key={label} className="flex flex-col gap-1 bg-card px-5 py-4">
+          <div key={label} className="flex min-w-0 flex-col gap-1 bg-card px-5 py-4 max-sm:px-3.5">
             <dt className="text-[13px] text-muted-foreground">{label}</dt>
-            <dd className="font-heading text-2xl font-medium">{value}</dd>
+            <dd className="font-heading text-2xl font-medium max-sm:text-lg">{value}</dd>
           </div>
         ))}
       </dl>

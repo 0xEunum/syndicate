@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { erc20Abi, formatUnits, parseAbiItem, type Address, type ReadContractReturnType } from "viem";
 import { useQuery } from "@tanstack/react-query";
 import { useChainId, usePublicClient, useReadContracts } from "wagmi";
@@ -269,7 +269,7 @@ export function useMarket(): MarketState {
   const noExtras = leaders.length + poolEntries.length + currencies.length === 0;
   const extrasData = noExtras ? (parsed ? NO_RESULTS : undefined) : extras.data;
 
-  return useMemo<MarketState>(() => {
+  const state = useMemo<MarketState>(() => {
     if (!deployment) return { status: "no-deployment", chainId };
     const error = counts.error ?? details.error ?? extras.error;
     if (error) return { status: "error", error };
@@ -435,6 +435,13 @@ export function useMarket(): MarketState {
       },
     };
   }, [deployment, chainId, counts.error, details.error, extras.error, extrasData, parsed, leaders, poolEntries, currencies, orderIds]);
+
+  // When a new Syndicate or order appears, the reads for it start from scratch and the state would drop back to
+  // "loading" for a moment: pages would flash their skeletons and unmount forms (and a running transaction
+  // dialog with them). Keep showing the last complete state for this chain until the new one is ready.
+  const [lastReady, setLastReady] = useState<{ chainId: number; state: MarketState } | null>(null);
+  if (state.status === "ready" && (lastReady?.state !== state || lastReady.chainId !== chainId)) setLastReady({ chainId, state });
+  return state.status === "loading" && lastReady?.chainId === chainId ? lastReady.state : state;
 }
 
 /** One Syndicate from the market data, by id. */

@@ -4,21 +4,22 @@ import { ConnectButton } from "@rainbow-me/rainbowkit";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { erc20Abi, formatUnits } from "viem";
+import { formatUnits } from "viem";
 import { useAccount, useChainId } from "wagmi";
 
+import { FlowButton, FlowPlan, TxFlowDialog } from "@/components/tx-flow";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
-import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { getDeployment } from "@/config/deployments";
 import { syndicateOrderBookAbi } from "@/generated/contracts";
 import type { OrderRow, PoolPricing } from "@/hooks/use-market";
-import { useTx } from "@/hooks/use-tx";
+import { useTxFlow, type FlowStep } from "@/hooks/use-tx-flow";
 import { useWalletTokens } from "@/hooks/use-wallet-tokens";
 import { useWriteContract } from "@/hooks/use-write-contract";
+import { approvalStep } from "@/lib/flow-steps";
 import { formatToken, formatUsd } from "@/lib/format";
 import { parseAmount, usdToToken1 } from "@/lib/setup";
 
@@ -57,7 +58,7 @@ export function OrderForm({ pool, existing }: { pool: PoolPricing; existing?: Or
   const router = useRouter();
   const { isConnected } = useAccount();
   const { writeContractAsync } = useWriteContract();
-  const tx = useTx();
+  const flow = useTxFlow();
   const editing = Boolean(existing);
   const { token0, token1 } = pool;
   const usdIs1 = token1.symbol.toUpperCase().includes("USD");
@@ -97,33 +98,44 @@ export function OrderForm({ pool, existing }: { pool: PoolPricing; existing?: Or
     minPoolLiquidity,
   };
 
-  async function submit() {
+  const plan = needsApproval ? [`allow ${token.symbol}`, "post your order"] : [];
+
+  function submit() {
     if (!deployment) return;
-    if (needsApproval) {
-      await tx.run({ pending: `Allowing ${token.symbol}…`, done: `${token.symbol} allowed` }, () =>
-        writeContractAsync({ address: token.address, abi: erc20Abi, functionName: "approve", args: [deployment.orderBook, raw], chainId }),
-      );
-      return;
-    }
+    const toPortfolio = { label: "See it in your Portfolio", onClick: () => router.push("/portfolio") };
     if (existing) {
-      const ok = await tx.run(
-        { pending: "Saving your terms…", done: `Order ${existing.id} updated`, doneDetail: `Now version ${existing.version + 1}.` },
-        () =>
-          writeContractAsync({ address: deployment.orderBook, abi: syndicateOrderBookAbi, functionName: "editOrder", args: [existing.id, terms], chainId }),
-      );
-      if (ok) router.push("/portfolio");
+      void flow.start({
+        title: `Edit order ${existing.id}`,
+        done: `Order ${existing.id} updated`,
+        doneDetail: `Now version ${existing.version + 1}.`,
+        steps: [
+          {
+            label: "Save terms",
+            detail: "Updates your order's terms. Managers see the new version.",
+            pending: "Saving your terms…",
+            send: () =>
+              writeContractAsync({ address: deployment.orderBook, abi: syndicateOrderBookAbi, functionName: "editOrder", args: [existing.id, terms], chainId }),
+          },
+        ],
+        doneAction: toPortfolio,
+      });
       return;
     }
-    const ok = await tx.run({ pending: "Posting your order…", done: "Order posted", doneDetail: "Managers can see and fill it now." }, () =>
-      writeContractAsync({
-        address: deployment.orderBook,
-        abi: syndicateOrderBookAbi,
-        functionName: "createOrder",
-        args: [pool.key, tokenSide === "0", raw, terms],
-        chainId,
-      }),
-    );
-    if (ok) router.push("/portfolio");
+    const deposit = raw;
+    const side = tokenSide === "0";
+    const orderTerms = terms;
+    const steps: FlowStep[] = [];
+    if (needsApproval) {
+      steps.push(approvalStep({ token, amount: deposit, spender: deployment.orderBook, spenderName: "the order book", chainId, write: writeContractAsync }));
+    }
+    steps.push({
+      label: "Post order",
+      detail: `Moves ${formatToken(deposit, token.decimals, token.symbol)} into the order book's escrow and lists your terms. Cancel any time before a manager fills it.`,
+      pending: "Posting your order…",
+      send: () =>
+        writeContractAsync({ address: deployment.orderBook, abi: syndicateOrderBookAbi, functionName: "createOrder", args: [pool.key, side, deposit, orderTerms], chainId }),
+    });
+    void flow.start({ title: "Post your order", done: "Order posted", doneDetail: "Managers can see and fill it now.", steps, doneAction: toPortfolio });
   }
 
   const amountText = editing && existing?.token ? formatToken(existing.amount, existing.token.decimals, existing.token.symbol) : raw > 0n ? `${amount} ${token.symbol}` : `your ${token.symbol}`;
@@ -141,18 +153,10 @@ export function OrderForm({ pool, existing }: { pool: PoolPricing; existing?: Or
     );
   } else {
     action = (
-      <Button size="lg" className="w-full" disabled={!ready || tx.busy} onClick={submit}>
-        {tx.busy && <Spinner data-icon="inline-start" />}
-        {tx.status === "wallet"
-          ? "Confirm in your wallet"
-          : tx.status === "pending"
-            ? "Waiting for the network…"
-            : needsApproval
-              ? `Allow Syndicate to use ${token.symbol}`
-              : editing
-                ? "Save terms"
-                : "Post order"}
-      </Button>
+      <>
+        <FlowButton flow={flow} className="w-full" label={editing ? "Save terms" : "Post order"} disabled={!ready} onClick={submit} />
+        {ready && <FlowPlan steps={plan} />}
+      </>
     );
   }
 
@@ -280,6 +284,7 @@ export function OrderForm({ pool, existing }: { pool: PoolPricing; existing?: Or
         </p>
         {problem && <FieldError>{problem}</FieldError>}
         {action}
+        <TxFlowDialog flow={flow} />
         {editing && (
           <Button variant="ghost" render={<Link href="/portfolio" />}>
             Back to Portfolio

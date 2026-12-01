@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { ClickableRow } from "@/components/clickable-row";
+import { MarketRing } from "@/components/explore/market-ring";
 import { SkinRing, SkinRingLegend } from "@/components/skin-ring";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -257,15 +258,22 @@ export function ExploreView() {
       ? [
           { label: "Open Syndicates", value: String(market.totals.openSyndicates) },
           { label: "Capital managed", value: formatUsd(market.totals.capitalUsd, { compactAbove: 1e6 }) },
-          { label: "Managers' own capital", value: formatUsd(market.totals.managersUsd, { compactAbove: 1e6 }) },
+          // Managers' own capital is in the ring above; this shows how much more followers can still put in.
+          {
+            label: "Room for followers",
+            value: formatUsd(
+              market.syndicates.filter((r) => r.open).reduce((sum, r) => sum + r.roomUsd, 0),
+              { compactAbove: 1e6 },
+            ),
+          },
           { label: "Open orders", value: String(market.openOrders) },
         ]
       : null;
 
   return (
     <main className="mx-auto flex w-full max-w-7xl flex-col gap-10 px-4 py-10 sm:px-10 sm:py-12">
-      <section className="flex flex-wrap items-end justify-between gap-8">
-        <div className="flex max-w-3xl flex-1 basis-[520px] flex-col gap-5">
+      <section className="flex flex-wrap items-center justify-between gap-10">
+        <div className="flex max-w-3xl flex-[1_1_480px] flex-col gap-5">
           <h1 className="max-w-[13ch] text-[44px] leading-[1.02] font-semibold sm:text-[68px]">
             Follow a manager with more to lose than you.
           </h1>
@@ -273,10 +281,22 @@ export function ExploreView() {
             Every Syndicate is one Uniswap v4 position. The manager&apos;s own capital sits in it next to yours, and they
             can never hold less than the floor they promised.
           </p>
+          <div className="flex flex-wrap gap-2.5">
+            <Button render={<Link href="/orders/new" />}>Post an order</Button>
+            <Button render={<Link href="/desk/new" />}>Open a Syndicate</Button>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2.5">
-          <Button render={<Link href="/orders/new" />}>Post an order</Button>
-          <Button render={<Link href="/desk/new" />}>Open a Syndicate</Button>
+        <div className="min-w-0 flex-[1_1_440px] lg:max-w-[520px]">
+          {market.status === "ready" ? (
+            <MarketRing market={market} />
+          ) : (
+            market.status !== "no-deployment" && (
+              <div className="flex items-center justify-center gap-8">
+                <Skeleton className="size-[220px] rounded-full" />
+                <Skeleton className="h-48 w-48 rounded-2xl" />
+              </div>
+            )
+          )}
         </div>
       </section>
 
@@ -303,11 +323,11 @@ export function ExploreView() {
 
       <section className="flex flex-col gap-4" aria-labelledby="syndicates-heading">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3 max-sm:w-full max-sm:min-w-0">
             <h2 id="syndicates-heading" className="text-3xl font-semibold">
               Syndicates
             </h2>
-            <div className="-mx-4 flex w-[calc(100%+2rem)] items-center gap-x-5 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:w-auto sm:flex-wrap sm:gap-y-3 sm:overflow-visible sm:px-0">
+            <div className="-mx-4 flex w-[calc(100%+2rem)] items-center gap-x-5 overflow-x-auto px-4 [scrollbar-width:none] max-sm:min-w-0 sm:mx-0 sm:w-auto sm:flex-wrap sm:gap-y-3 sm:overflow-visible sm:px-0">
             <ToggleGroup
               aria-label="Sort"
               value={[sort]}

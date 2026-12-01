@@ -116,3 +116,64 @@ export async function readLiquidityDistribution(
     .map(([tickLower, l]) => ({ tickLower, liquidity: l < 0n ? 0n : l }));
   return { tick, segments };
 }
+
+/*//////////////////////////////////////////////////////////////
+          UNCOLLECTED FEES (still inside a Uniswap position)
+//////////////////////////////////////////////////////////////*/
+
+// Pool.State: slot0 (0), feeGrowthGlobal0X128 (1), feeGrowthGlobal1X128 (2), liquidity (3), ticks (4),
+// tickBitmap (5), positions (6). TickInfo: liquidity (0), feeGrowthOutside0X128 (1), feeGrowthOutside1X128 (2).
+// Position.State: liquidity (0), feeGrowthInside0LastX128 (1), feeGrowthInside1LastX128 (2). Same as StateLibrary.
+const FEE_GROWTH_GLOBAL0_OFFSET = 1n;
+const POSITIONS_OFFSET = 6n;
+const Q128 = 1n << 128n;
+const MOD256 = 1n << 256n;
+const sub256 = (a: bigint, b: bigint) => (((a - b) % MOD256) + MOD256) % MOD256;
+
+function positionSlot(poolId: Hex, owner: Hex, tickLower: number, tickUpper: number, salt: Hex): bigint {
+  const key = keccak256(encodePacked(["address", "int24", "int24", "bytes32"], [owner, tickLower, tickUpper, salt]));
+  const positions = slotHex(poolStateSlot(poolId) + POSITIONS_OFFSET);
+  return hexToBigInt(keccak256(encodePacked(["bytes32", "bytes32"], [key, positions])));
+}
+
+/** The storage slots `uncollectedFees` needs, in order: one extsload call. */
+export function uncollectedFeeSlots(poolId: Hex, owner: Hex, tickLower: number, tickUpper: number, salt: Hex): Hex[] {
+  const base = poolStateSlot(poolId);
+  const lower = hexToBigInt(tickInfoSlot(poolId, tickLower));
+  const upper = hexToBigInt(tickInfoSlot(poolId, tickUpper));
+  const position = positionSlot(poolId, owner, tickLower, tickUpper, salt);
+  return [
+    base, // slot0 (current tick)
+    base + FEE_GROWTH_GLOBAL0_OFFSET,
+    base + FEE_GROWTH_GLOBAL0_OFFSET + 1n,
+    lower + 1n,
+    lower + 2n,
+    upper + 1n,
+    upper + 2n,
+    position, // liquidity
+    position + 1n,
+    position + 2n,
+  ].map(slotHex);
+}
+
+/**
+ * Fees a position has earned but nobody has collected yet, from the slots above: the same math as Uniswap's
+ * Position.update (fee growth inside the range since the last update, times liquidity).
+ */
+export function uncollectedFees(words: readonly Hex[], tickLower: number, tickUpper: number): { fees0: bigint; fees1: bigint } {
+  const w = words.map((x) => hexToBigInt(x));
+  const tick = Number(signed((w[0] >> 160n) & 0xffffffn, 24n));
+  const liquidity = w[7] & ((1n << 128n) - 1n);
+  if (liquidity === 0n) return { fees0: 0n, fees1: 0n };
+  const inside = (global: bigint, outsideLower: bigint, outsideUpper: bigint) => {
+    const below = tick >= tickLower ? outsideLower : sub256(global, outsideLower);
+    const above = tick < tickUpper ? outsideUpper : sub256(global, outsideUpper);
+    return sub256(sub256(global, below), above);
+  };
+  const inside0 = inside(w[1], w[3], w[5]);
+  const inside1 = inside(w[2], w[4], w[6]);
+  return {
+    fees0: (sub256(inside0, w[8]) * liquidity) / Q128,
+    fees1: (sub256(inside1, w[9]) * liquidity) / Q128,
+  };
+}

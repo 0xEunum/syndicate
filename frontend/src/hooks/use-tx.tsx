@@ -10,7 +10,7 @@ import { describeError } from "@/lib/errors";
 import { explorerTxUrl } from "@/lib/wagmi";
 
 /** "View transaction" in a toast, on chains with a block explorer (the testnets; not Anvil). */
-function withTxLink(text: string | undefined, url: string | undefined) {
+export function withTxLink(text: string | undefined, url: string | undefined) {
   if (!url) return text;
   return (
     <span className="flex flex-col gap-1">
@@ -32,6 +32,26 @@ async function waitForBlock(client: { getBlockNumber: (args: { cacheTime: number
     }
     await new Promise((r) => setTimeout(r, 500));
   }
+}
+
+/** The two reads `confirmTx` needs (any viem public client has them). */
+type ConfirmClient = {
+  waitForTransactionReceipt: (args: { hash: Hash }) => Promise<{ status: "success" | "reverted"; blockNumber: bigint }>;
+  getBlockNumber: (args: { cacheTime: number }) => Promise<bigint>;
+};
+
+/**
+ * Waits for a sent transaction to succeed and become visible to reads. Throws if it reverted.
+ *
+ * The node that answers the next reads can be a block or two behind the one that returned the receipt (providers
+ * balance requests across nodes), so this also waits until reads see the transaction's block. Then the app's
+ * refresh shows the new state instead of the old one (e.g. "Allow" again right after allowing).
+ */
+export async function confirmTx(client: ConfirmClient, hash: Hash) {
+  const receipt = await client.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error("The transaction failed on-chain.");
+  await waitForBlock(client, receipt.blockNumber);
+  return receipt;
 }
 
 export type TxStatus = "idle" | "wallet" | "pending";
@@ -59,12 +79,7 @@ export function useTx() {
       url = explorerTxUrl(chainId, hash);
       setStatus("pending");
       toastId = toast.add({ title: label.pending, description: withTxLink(undefined, url), type: "loading", timeout: 0 });
-      const receipt = await client.waitForTransactionReceipt({ hash });
-      if (receipt.status !== "success") throw new Error("The transaction failed on-chain.");
-      // The node that answers the next reads can be a block or two behind the one that returned the receipt
-      // (providers balance requests across nodes). Wait until reads see the transaction's block, then refresh,
-      // so buttons don't come back showing the old state (e.g. "Allow" again right after allowing).
-      await waitForBlock(client, receipt.blockNumber);
+      await confirmTx(client, hash);
       await queryClient.invalidateQueries();
       toast.update(toastId, { title: label.done, description: withTxLink(label.doneDetail, url), type: "success", timeout: 6000 });
       return true;

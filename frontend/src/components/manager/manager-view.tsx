@@ -176,7 +176,7 @@ export function ManagerView() {
           ["Fees earned", formatUsd(feesEarned), "for everyone in them", false],
           ["Auto-exits", String(stats.autoExits), stats.autoExits === 0 ? "never broke a floor" : "went below a floor", false],
         ].map(([label, value, sub, good]) => (
-          <div key={label as string} className="flex flex-col gap-1 bg-card px-5 py-4">
+          <div key={label as string} className="flex flex-col gap-1 bg-card px-5 py-4 max-sm:last:col-span-2">
             <dt className="text-[13px] text-muted-foreground">{label}</dt>
             <dd className={cn("font-heading text-2xl font-medium", good && "text-highlight")}>{value}</dd>
             <dd className="text-[13px] text-muted-foreground">{sub}</dd>

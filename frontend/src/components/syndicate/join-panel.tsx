@@ -3,21 +3,22 @@
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { erc20Abi, formatUnits, parseUnits, type Address } from "viem";
+import { erc20Abi, formatUnits, parseUnits } from "viem";
 import { useAccount, useChainId, usePublicClient, useReadContracts } from "wagmi";
 
+import { FlowButton, FlowPlan, TxFlowDialog } from "@/components/tx-flow";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Separator } from "@/components/ui/separator";
-import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { getDeployment } from "@/config/deployments";
 import { syndicateRouterAbi } from "@/generated/contracts";
 import type { SyndicateRow } from "@/hooks/use-market";
-import { useTx } from "@/hooks/use-tx";
+import { useTxFlow, type FlowStep } from "@/hooks/use-tx-flow";
 import { useWriteContract } from "@/hooks/use-write-contract";
+import { approvalStep } from "@/lib/flow-steps";
 import { formatBps, formatUsd } from "@/lib/format";
 import { amountsForLiquidity, sqrtPriceAtTick } from "@/lib/uniswap";
 
@@ -55,7 +56,7 @@ export function JoinPanel({ row }: { row: SyndicateRow }) {
   const client = usePublicClient({ chainId });
   const { address: account, isConnected } = useAccount();
   const { writeContractAsync } = useWriteContract();
-  const tx = useTx();
+  const flow = useTxFlow();
 
   const { token0, token1, usdPerToken0, usdPerToken1 } = row.pool;
   const [pay, setPay] = useState<Pay>(token1.symbol.toUpperCase().includes("USD") ? "1" : "0");
@@ -138,41 +139,56 @@ export function JoinPanel({ row }: { row: SyndicateRow }) {
   const needsApproval1 = a1 > 0n && allowance1 < a1;
   const ready = (a0 > 0n || a1 > 0n) && !problem;
 
-  async function approve(token: Address, amount: bigint, symbol: string) {
-    if (!router) return;
-    await tx.run({ pending: `Allowing ${symbol}…`, done: `${symbol} allowed` }, () =>
-      writeContractAsync({ address: token, abi: erc20Abi, functionName: "approve", args: [router, amount], chainId }),
-    );
-  }
+  const plan = [needsApproval0 && `allow ${token0.symbol}`, needsApproval1 && `allow ${token1.symbol}`, isFollower ? "add to your stake" : "join"].filter(
+    (s): s is string => Boolean(s),
+  );
 
-  async function join() {
+  function join() {
     if (!router || !client || !account) return;
     // A follower's fee is locked at their first join; top-ups keep it, so the limit only matters the first time.
     // New followers lock the fee they see; if the manager raises it before this lands, the join reverts.
     const maxCutBps = isFollower ? 10_000 : row.feeBps;
-    await tx.run(
-      { pending: "Joining…", done: isFollower ? "Added to your stake" : `Joined Syndicate ${row.id}`, doneDetail: `About ${sharePct.toFixed(1)}% share` },
-      async () => {
-        // Simulate first to learn the exact shares, then protect them with the slippage limit.
+    const [amount0, amount1, slip] = [a0, a1, slippageBps];
+    const spender = { spender: router, spenderName: "the Syndicate router", chainId, write: writeContractAsync };
+    const steps: FlowStep[] = [];
+    if (needsApproval0) steps.push(approvalStep({ token: token0, amount: amount0, ...spender }));
+    if (needsApproval1) steps.push(approvalStep({ token: token1, amount: amount1, ...spender }));
+    steps.push({
+      label: isFollower ? "Add to your stake" : `Join Syndicate ${row.id}`,
+      detail: isFollower
+        ? `Adds about ${formatUsd(depositUsd)} to your stake. Your ${formatBps(follower?.cutBps ?? row.feeBps)} fee stays locked.`
+        : `Adds about ${formatUsd(depositUsd)} for about ${sharePct.toFixed(1)}% of the position, at a ${formatBps(row.feeBps)} fee locked for you.`,
+      pending: "Joining…",
+      send: async () => {
+        // Simulate first to learn the exact shares, then protect them with the slippage limit. Runs when this
+        // step starts, so it sees the approvals above.
         const { result: expectedShares } = await client.simulateContract({
           account,
           address: router,
           abi: syndicateRouterAbi,
           functionName: "join",
-          args: [row.id, { amount0: a0, amount1: a1, minShares: 0n, maxCutBps }],
+          args: [row.id, { amount0, amount1, minShares: 0n, maxCutBps }],
         });
-        const minShares = (expectedShares * (BPS - slippageBps)) / BPS;
+        const minShares = (expectedShares * (BPS - slip)) / BPS;
         return writeContractAsync({
           address: router,
           abi: syndicateRouterAbi,
           functionName: "join",
-          args: [row.id, { amount0: a0, amount1: a1, minShares, maxCutBps }],
+          args: [row.id, { amount0, amount1, minShares, maxCutBps }],
           chainId,
         });
       },
-    );
-    setInput0("");
-    setInput1("");
+    });
+    void flow.start({
+      title: isFollower ? "Add to your stake" : `Join Syndicate ${row.id}`,
+      done: isFollower ? "Added to your stake" : `Joined Syndicate ${row.id}`,
+      doneDetail: `About ${sharePct.toFixed(1)}% share. Your fees build up from now; collect them any time in your Portfolio.`,
+      steps,
+      onDone: () => {
+        setInput0("");
+        setInput1("");
+      },
+    });
   }
 
   const stakeUsd = follower && row.totalShares > 0n ? (Number(follower.shares) / Number(row.totalShares)) * row.sizeUsd : 0;
@@ -190,30 +206,12 @@ export function JoinPanel({ row }: { row: SyndicateRow }) {
         )}
       </ConnectButton.Custom>
     );
-  } else if (tx.busy) {
-    action = (
-      <Button size="lg" className="w-full" disabled>
-        <Spinner data-icon="inline-start" />
-        {tx.status === "wallet" ? "Confirm in your wallet" : "Waiting for the network…"}
-      </Button>
-    );
-  } else if (ready && needsApproval0) {
-    action = (
-      <Button size="lg" className="w-full" onClick={() => approve(token0.address, a0, token0.symbol)}>
-        Allow Syndicate to use {token0.symbol}
-      </Button>
-    );
-  } else if (ready && needsApproval1) {
-    action = (
-      <Button size="lg" className="w-full" onClick={() => approve(token1.address, a1, token1.symbol)}>
-        Allow Syndicate to use {token1.symbol}
-      </Button>
-    );
   } else {
     action = (
-      <Button size="lg" className="w-full" disabled={!ready} onClick={join}>
-        {isFollower ? "Add to my stake" : "Join Syndicate"}
-      </Button>
+      <>
+        <FlowButton flow={flow} className="w-full" label={isFollower ? "Add to my stake" : "Join Syndicate"} disabled={!ready} onClick={join} />
+        {ready && <FlowPlan steps={plan} />}
+      </>
     );
   }
 
@@ -362,6 +360,7 @@ export function JoinPanel({ row }: { row: SyndicateRow }) {
 
       {problem && <FieldError>{problem}</FieldError>}
       {action}
+      <TxFlowDialog flow={flow} />
 
       <ul className="flex list-disc flex-col gap-1.5 pl-4 text-[13px] text-muted-foreground">
         <li>

@@ -4,8 +4,10 @@ import { useMemo } from "react";
 import { formatUnits } from "viem";
 import { useAccount, useReadContracts } from "wagmi";
 
+import { hydratedAddress, useHydrated } from "@/hooks/use-hydrated";
 import { syndicateRouterAbi } from "@/generated/contracts";
 import { DUST_USD } from "@/lib/format";
+import { usePoolFees } from "@/hooks/use-pool-fees";
 import { useMarket, type OrderRow, type SyndicateRow, type TokenInfo } from "@/hooks/use-market";
 import { amountsForLiquidity, sqrtPriceAtTick } from "@/lib/uniswap";
 
@@ -22,7 +24,12 @@ export type Position = {
   principal: [TokenAmount, TokenAmount];
   /** Net fees waiting (after the manager's fee), collectable with settleFor without leaving. */
   fees: [TokenAmount, TokenAmount];
+  /** All net fees: collected ones (`fees`) plus this stake's net share of those still in the pool. */
   feesUsd: number;
+  /** This stake's net share of fees still inside the Uniswap position (in `feesUsd`; not in `fees` yet). */
+  fromPoolUsd: number;
+  /** The whole Syndicate's fees still in the pool: collecting pulls them out first when worth it. */
+  poolWaitingUsd: number;
 };
 
 export type Claimable = TokenAmount;
@@ -37,7 +44,8 @@ const NO_RESULTS: never[] = [];
 /** The connected wallet's Syndicate stakes, fees, claimable balances and orders. */
 export function usePortfolio() {
   const market = useMarket();
-  const { address: account } = useAccount();
+  const { address: connected } = useAccount();
+  const account = hydratedAddress(useHydrated(), connected);
   const ready = market.status === "ready";
   const syndicates = useMemo(() => (market.status === "ready" ? market.syndicates : []), [market]);
   const router = market.status === "ready" ? market.deployment.router : undefined;
@@ -68,6 +76,8 @@ export function usePortfolio() {
   });
   // wagmi never runs an empty read, so with no Syndicates yet there's nothing to wait for.
   const data = syndicates.length === 0 ? NO_RESULTS : reads.data;
+
+  const poolFees = usePoolFees(syndicates).data;
 
   return useMemo(() => {
     if (market.status !== "ready" || !account) return { market, account, positions: [], claimables: [], orders: [] as OrderRow[], loading: !account ? false : true };
@@ -100,15 +110,20 @@ export function usePortfolio() {
       }
       const p: [TokenAmount, TokenAmount] = [amount(pool.token0, principal0, pool.usdPerToken0), amount(pool.token1, principal1, pool.usdPerToken1)];
       const fees: [TokenAmount, TokenAmount] = [amount(pool.token0, fees0, pool.usdPerToken0), amount(pool.token1, fees1, pool.usdPerToken1)];
+      const sharePct = row.totalShares > 0n ? (Number(f.shares) / Number(row.totalShares)) * 100 : 0;
+      const poolWaitingUsd = row.open ? (poolFees?.get(row.id)?.usd ?? 0) : 0;
+      const fromPoolUsd = poolWaitingUsd * (sharePct / 100) * (1 - f.cutBps / 10_000);
       positions.push({
         row,
         shares: f.shares,
         cutBps: f.cutBps,
-        sharePct: row.totalShares > 0n ? (Number(f.shares) / Number(row.totalShares)) * 100 : 0,
+        sharePct,
         valueUsd: p[0].usd + p[1].usd,
         principal: p,
         fees,
-        feesUsd: fees[0].usd + fees[1].usd,
+        feesUsd: fees[0].usd + fees[1].usd + fromPoolUsd,
+        fromPoolUsd,
+        poolWaitingUsd,
       });
     });
 
@@ -125,6 +140,6 @@ export function usePortfolio() {
 
     const orders = market.orders.filter((o) => o.owner.toLowerCase() === account.toLowerCase() && o.status === 1);
     return { market, account, positions, claimables, orders, loading: false };
-  }, [market, account, data, syndicates, currencies]);
+  }, [market, account, data, syndicates, currencies, poolFees]);
 }
 
