@@ -8,3 +8,9 @@ allowBuilds:
   utf-8-validate: false
   sharp: false
   unrs-resolver: false
+
+overrides:
+  # RainbowKit's QR code (WalletConnect) uses cuer, which allows any qr 0.x. qr 0.6+ rejects the border=0 that
+  # cuer passes ("RangeError: invalid border=0"); 0.5.5 is the last release without that check.
+  # Remove once cuer pins a compatible qr.
+  "cuer>qr": "0.5.5"
