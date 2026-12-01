@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Syndicate Hook · Litepaper</title>
+<!--
+  Source of the Syndicate Hook litepaper. Build the PDF with `npm install && npm run build` in this folder:
+  formulas between \( \) and $$ $$ are typeset with KaTeX, then Edge prints it to
+  frontend/public/syndicate-hook-litepaper.pdf (served by the app at /syndicate-hook-litepaper.pdf).
+-->
+<style>
+  @font-face { font-family: "Kanit"; font-weight: 500; src: url("../../frontend/fonts/kanit/static/kanit-latin-500-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Kanit"; font-weight: 600; src: url("../../frontend/fonts/kanit/static/kanit-latin-600-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Lexend"; font-weight: 100 900; src: url("../../frontend/fonts/lexend/variable/lexend-latin-wght-normal.woff2") format("woff2"); }
+
+  :root { --ink: #1d1a1f; --muted: #5f5866; --line: #e7e1e6; --manager: #ca407f; --follower: #dd8bb3; --soft: #fbf0f5; --card: #faf8fa; }
+  @page { size: A4; margin: 12mm 17mm 18mm 17mm; }
+  @page :first { margin: 0; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: "Lexend", system-ui, sans-serif; font-size: 9.6pt; line-height: 1.58; color: var(--ink); font-weight: 350; }
+  h1, h2, h3, .kanit { font-family: "Kanit", "Lexend", sans-serif; font-weight: 600; letter-spacing: -0.01em; line-height: 1.15; }
+  h2 { font-size: 19pt; margin: 0 0 10pt; break-after: avoid; }
+  h2 .n { color: var(--manager); margin-right: 8pt; }
+  h3 { font-size: 11.5pt; margin: 16pt 0 5pt; break-after: avoid; }
+  p { margin: 0 0 8pt; }
+  strong { font-weight: 600; }
+  a { color: var(--manager); text-decoration: none; }
+  section { break-before: auto; margin-top: 30pt; }
+  section.page { break-before: page; margin-top: 0; }
+  section.flow { break-before: auto; margin-top: 30pt; }
+  section section.flow { margin-top: 30pt; }
+  ul { margin: 0 0 8pt; padding-left: 14pt; }
+  li { margin-bottom: 3pt; }
+  .lede { font-size: 11pt; color: var(--muted); margin-bottom: 14pt; break-after: avoid; }
+  h3 + p, h3 + ul, h3 + table { break-before: avoid; }
+  .callout { background: var(--soft); border-left: 3pt solid var(--manager); padding: 9pt 12pt; border-radius: 0 6pt 6pt 0; margin: 10pt 0 12pt; break-inside: avoid; }
+  .callout p:last-child { margin: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 6pt 0 12pt; font-size: 8.8pt; break-inside: avoid; }
+  th { text-align: left; font-family: "Kanit", sans-serif; font-weight: 500; color: var(--muted); border-bottom: 1pt solid var(--ink); padding: 4pt 6pt 4pt 0; }
+  td { border-bottom: 0.6pt solid var(--line); padding: 4.5pt 6pt 4.5pt 0; vertical-align: top; }
+  td.num, th.num { text-align: right; }
+  .katex-display { margin: 8pt 0 10pt; }
+  .katex { font-size: 1.05em; }
+  figure { margin: 10pt 0 14pt; break-inside: avoid; }
+  figcaption { font-size: 8.4pt; color: var(--muted); margin-top: 4pt; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10pt; }
+  .card { background: var(--card); border: 0.6pt solid var(--line); border-radius: 7pt; padding: 9pt 11pt; break-inside: avoid; }
+  .card h3 { margin-top: 0; }
+  .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 8.3pt; }
+  .roadmap .card { font-size: 8.7pt; line-height: 1.5; }
+  .roadmap .card li { margin-bottom: 2pt; }
+  .eyebrow { font-family: "Kanit", sans-serif; font-weight: 500; font-size: 8pt; letter-spacing: 0.18em; text-transform: uppercase; color: var(--manager); }
+
+  /* Cover */
+  .cover { height: 297mm; padding: 26mm 22mm 20mm; display: flex; flex-direction: column; background:
+           radial-gradient(120% 70% at 85% 0%, rgba(202,64,127,0.16), transparent 60%), #fff; }
+  .cover .brand { display: flex; align-items: center; gap: 10pt; font-family: "Kanit", sans-serif; font-weight: 600; font-size: 17pt; }
+  .cover h1 { font-size: 50pt; margin: 8pt 0 10pt; line-height: 1.0; }
+  .cover h1 em { font-style: normal; color: var(--manager); }
+  .cover .sub { font-size: 14pt; color: var(--muted); max-width: 30em; margin-bottom: 26pt; }
+  .cover .meta { display: grid; grid-template-columns: auto 1fr; gap: 4pt 16pt; font-size: 9.5pt; border-top: 0.8pt solid var(--line); padding-top: 12pt; }
+  .cover .meta dt { color: var(--muted); }
+  .cover .meta dd { margin: 0; }
+  .toc { list-style: none; padding: 0; margin: 6pt 0 0; columns: 2; column-gap: 22pt; }
+  .toc li { display: flex; gap: 8pt; padding: 4pt 0; border-bottom: 0.6pt solid var(--line); break-inside: avoid; }
+  .toc .n { color: var(--manager); font-family: "Kanit", sans-serif; font-weight: 600; width: 16pt; }
+</style>
+</head>
+<body>
+
+<!-- ============================================================ COVER -->
+<div class="cover">
+  <div class="brand">
+    <img src="../../frontend/public/brand/syndicate-mark-light.svg" width="34" height="34" alt="" />
+    Syndicate Hook
+  </div>
+  <div class="eyebrow" style="margin-top:58mm">Litepaper · v1.0</div>
+  <h1>Follow a manager with <em>more to lose</em> than you.</h1>
+  <p class="sub">Copy-LP on Uniswap v4, where the manager's own money sits in the same position as yours, and a hook makes sure it stays there.</p>
+  <dl class="meta">
+    <dt>Version</dt><dd>1.0 · December 2026</dd>
+    <dt>Author</dt><dd>Muzammil Quraishi (<a href="https://github.com/0xEunum">@0xEunum</a>)</dd>
+    <dt>Built for</dt><dd>Uniswap Hook Incubator, Cohort 11 (UHI-11)</dd>
+    <dt>App</dt><dd><a href="https://syndicate-hook.vercel.app">syndicate-hook.vercel.app</a> (Unichain Sepolia and Base Sepolia)</dd>
+    <dt>Code</dt><dd><a href="https://github.com/0xEunum/syndicate">github.com/0xEunum/syndicate</a></dd>
+    <dt>Status</dt><dd>Testnet. The contracts are not audited.</dd>
+  </dl>
+</div>
+
+<!-- ============================================================ ABSTRACT + CONTENTS -->
+<section class="page">
+  <div class="eyebrow">Abstract</div>
+  <h2 style="margin-top:4pt">Skin in the game, enforced by the pool itself</h2>
+  <p class="lede">Concentrated liquidity pays well when it is managed well, and most people can't manage it. Vaults let experts manage other people's money, but the expert usually risks none of their own, and their record is whatever they say it is.</p>
+  <p><strong>Syndicate Hook</strong> is a market for managed liquidity on Uniswap v4 built around one rule: <strong>a manager's own capital sits in the same position as their followers', and never falls below a share they promised.</strong> A manager opens a <em>Syndicate</em>, one v4 position funded with their own capital, and sets a minimum share they will always hold (their <em>floor</em>). Followers join on the manager's public terms, or post <em>orders</em> with terms of their own for managers to fill. Everyone in a Syndicate holds the same range and earns the same fees, and bears the same impermanent loss.</p>
+  <p>A Uniswap v4 hook acts as the referee. It prices every entry at a manipulation-resistant <strong>block-start snapshot</strong>, rejects any change to a Syndicate position that breaks the rules, and writes each manager's <strong>track record</strong> from the fees Uniswap itself reports. If a manager tries to take their money out below their floor, the Syndicate closes and every follower is paid out, and the attempt stays on the manager's public record as an auto-exit. Nothing here depends on an oracle, a keeper or an admin key.</p>
+  <div class="callout"><p>A manager's accountability is not a bond in a separate contract. It is their own money in the exact same position, exposed to the exact same impermanent loss as every follower.</p></div>
+
+  <h3 style="margin-top:20pt">Contents</h3>
+  <ol class="toc">
+    <li><span class="n">1</span>The problem</li>
+    <li><span class="n">2</span>The design</li>
+    <li><span class="n">3</span>How it works</li>
+    <li><span class="n">4</span>The mechanism, in numbers</li>
+    <li><span class="n">5</span>Why it needs a hook</li>
+    <li><span class="n">6</span>Security</li>
+    <li><span class="n">7</span>How it compares</li>
+    <li><span class="n">8</span>Deployment</li>
+    <li><span class="n">9</span>Roadmap</li>
+    <li><span class="n">10</span>Risks and disclaimer</li>
+  </ol>
+</section>
+
+<!-- ============================================================ 1 PROBLEM -->
+<section>
+  <h2><span class="n">1</span>The problem</h2>
+  <p class="lede">Concentrated liquidity rewards skill, and the people offering that skill to others don't share the downside.</p>
+  <p><strong>Most retail LPs lose money in concentrated liquidity.</strong> Uniswap's design isn't the problem. The hard part is running a position: choosing a range, knowing when to move it, and surviving impermanent loss. Most people end up with either a wide, idle position that earns little or a tight one they can't manage.</p>
+  <p>The reward for doing it well is large. Concentrating liquidity in a range \([p_a, p_b]\) makes each dollar earn like many dollars of a full-range position:</p>
+  $$\text{capital efficiency} \;=\; \frac{1}{\,1 - \sqrt[4]{p_a / p_b}\,}$$
+  <p>For ETH at $2,500, a $2,300 to $2,700 range earns about \(25\times\) the fees per dollar of a full-range position, for as long as the price stays inside it. Outside the range the position earns nothing and holds only one token. That is why management matters.</p>
+  <p><strong>Experienced LPs</strong> can capture this, but only with their own capital, so their skill doesn't scale. <strong>Vaults</strong> connect the two sides, but get the incentives wrong in three ways:</p>
+  <div class="grid2" style="grid-template-columns: 1fr 1fr 1fr">
+    <div class="card"><h3>No skin in the game</h3><p>The manager usually risks none of their own money. They earn fees whether the position does well or not, and depositors absorb all the impermanent loss.</p></div>
+    <div class="card"><h3>Records are claims</h3><p>There is no verifiable track record. Depositors can't check on-chain how a manager performed before trusting them.</p></div>
+    <div class="card"><h3>Take it or leave it</h3><p>Terms are fixed. A depositor can't say "I'll pay 10%, but only to someone who puts in $100k of their own."</p></div>
+  </div>
+  <p style="margin-top:10pt">Syndicate Hook fixes all three: the manager's capital sits in the same position as the followers', a hook-enforced floor keeps it there, every result is recorded on-chain by the hook, and passive LPs can post their own terms.</p>
+</section>
+
+<!-- ============================================================ 2 DESIGN -->
+<section>
+  <h2><span class="n">2</span>The design</h2>
+  <p class="lede">One Syndicate is one Uniswap v4 position. Everyone in it shares the same range, the same fees and the same risk.</p>
+
+  <figure>
+    <svg viewBox="0 0 620 210" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Lexend" font-size="11">
+      <!-- ring -->
+      <g transform="translate(108,105)">
+        <circle r="70" fill="none" stroke="#f1e6ec" stroke-width="20" />
+        <circle r="70" fill="none" stroke="#dd8bb3" stroke-width="20" stroke-dasharray="439.8" transform="rotate(-90)" />
+        <circle r="70" fill="none" stroke="#ca407f" stroke-width="20" stroke-dasharray="316.7 439.8" transform="rotate(-90)" />
+        <line x1="0" y1="-86" x2="0" y2="-54" stroke="#1d1a1f" stroke-width="3" transform="rotate(108)" />
+        <text text-anchor="middle" y="4" font-family="Kanit" font-weight="600" font-size="26" fill="#1d1a1f">72%</text>
+        <text text-anchor="middle" y="22" fill="#5f5866" font-size="10">manager's own</text>
+      </g>
+      <!-- legend -->
+      <g transform="translate(220,46)">
+        <rect width="10" height="10" rx="2" fill="#ca407f" /><text x="18" y="9" font-weight="600">Manager's own capital</text>
+        <text x="18" y="24" fill="#5f5866">their own money, same range, same risk</text>
+        <rect y="44" width="10" height="10" rx="2" fill="#dd8bb3" /><text x="18" y="53" font-weight="600">Followers' capital</text>
+        <text x="18" y="68" fill="#5f5866">on public terms, or through their own orders</text>
+        <rect y="88" width="3" height="12" fill="#1d1a1f" /><text x="18" y="98" font-weight="600">The floor (here 30%)</text>
+        <text x="18" y="113" fill="#5f5866">the least the manager may ever hold</text><text x="18" y="127" fill="#5f5866">withdrawing below it closes the Syndicate</text>
+      </g>
+    </svg>
+    <figcaption>Figure 1. A Syndicate's "skin ring": the manager's share of the position, the followers' share, and the floor the manager promised.</figcaption>
+  </figure>
+
+  <h3>Three roles</h3>
+  <table>
+    <tr><th style="width:22%">Role</th><th>What they do</th></tr>
+    <tr><td><strong>Manager</strong></td><td>Opens a Syndicate with their own capital, chooses its range and floor, sets public terms (a fee on followers' trading fees and a minimum to join), rebalances everyone, and builds a public record.</td></tr>
+    <tr><td><strong>Follower</strong></td><td>Joins a Syndicate on its public terms. Gets shares for the value they add, a fee locked at the rate they agreed to, and can leave at any time.</td></tr>
+    <tr><td><strong>Passive LP with an order</strong></td><td>Escrows one token in the order book with their own terms: the fee they'll pay, how much the manager must invest, the floor the manager must keep, and an optional pool-depth floor. A manager who fills it opens a new Syndicate with them as its first follower.</td></tr>
+  </table>
+
+  <h3>Two ways in, for each side</h3>
+  <table>
+    <tr><th style="width:22%"></th><th>Passive LP (follower)</th><th>Manager</th></tr>
+    <tr><td><strong>Take what's offered</strong></td><td><strong>Join</strong> an existing Syndicate on the manager's public terms.</td><td><strong>Fill an order</strong>: open a new Syndicate on a passive LP's terms, with that LP as first follower.</td></tr>
+    <tr><td><strong>Make an offer</strong></td><td><strong>Post an order</strong> with your own terms when no Syndicate suits you.</td><td><strong>Open a Syndicate</strong> with public terms for followers to join.</td></tr>
+  </table>
+  <p>Both paths end in the same place: one shared position, with every follower's fee locked at the rate they agreed to. That is what makes it a <strong>market</strong> rather than a vault: managers compete for followers with their terms and their record, and passive LPs compete for managers with theirs.</p>
+
+  <h3>Three contracts</h3>
+  <figure>
+    <svg viewBox="0 0 620 150" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Lexend" font-size="10.5">
+      <defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8z" fill="#5f5866"/></marker></defs>
+      <g font-weight="600" font-family="Kanit">
+        <rect x="6" y="14" width="150" height="50" rx="8" fill="#faf8fa" stroke="#e7e1e6"/><text x="81" y="36" text-anchor="middle">SyndicateOrderBook</text>
+        <rect x="236" y="14" width="150" height="50" rx="8" fill="#fbf0f5" stroke="#ca407f"/><text x="311" y="36" text-anchor="middle">SyndicateRouter</text>
+        <rect x="466" y="14" width="148" height="50" rx="8" fill="#faf8fa" stroke="#e7e1e6"/><text x="540" y="36" text-anchor="middle">Uniswap v4 PoolManager</text>
+        <rect x="236" y="92" width="150" height="50" rx="8" fill="#ca407f"/><text x="311" y="114" text-anchor="middle" fill="#fff">SyndicateHook</text>
+      </g>
+      <g fill="#5f5866" font-size="9">
+        <text x="81" y="52" text-anchor="middle">the market</text>
+        <text x="311" y="52" text-anchor="middle">keeps the books</text>
+        <text x="540" y="52" text-anchor="middle">one position per Syndicate</text>
+        <text x="311" y="130" text-anchor="middle" fill="#fff">the referee</text>
+      </g>
+      <g stroke="#5f5866" stroke-width="1.2" fill="none" marker-end="url(#a)">
+        <path d="M156 39H234"/><path d="M386 39H464"/><path d="M540 64V117H388"/>
+      </g>
+      <g fill="#5f5866" font-size="9">
+        <text x="195" y="32" text-anchor="middle">openFor / joinFor</text>
+        <text x="425" y="32" text-anchor="middle">modifyLiquidity, swap</text>
+        <text x="470" y="110" text-anchor="middle">hook callbacks on every change</text>
+      </g>
+    </svg>
+    <figcaption>Figure 2. The order book holds orders and their escrow, the router keeps every Syndicate's books and owns its v4 position, and the hook checks every change to that position.</figcaption>
+  </figure>
+</section>
+
+<!-- ============================================================ 3 HOW IT WORKS -->
+<section>
+  <h2><span class="n">3</span>How it works</h2>
+
+  <h3>3.1 A manager opens a Syndicate</h3>
+  <p>The manager deposits their own capital (either or both of the pool's tokens), picks a price range, and sets their <strong>floor</strong> \(k\), the share of the position they will always hold (for example 30%). <strong>The floor is fixed for the Syndicate's whole life.</strong> They also set public terms for new followers: a fee on each follower's trading fees and a minimum join. Public terms can change at any time, but only apply to followers who join afterwards. The router swaps the deposit into the range's token mix in the same pool and adds one v4 position, owned by the router and identified by <span class="mono">salt = syndicateId</span>.</p>
+
+  <h3>3.2 Followers join</h3>
+  <ul>
+    <li>A follower gets <strong>shares for the value they actually added</strong>, priced at the hook's block-start price. They pay for their own swap into the range's mix, and can't dilute anyone.</li>
+    <li><strong>Their fee is locked</strong> at the public fee when they first join, and topping up later keeps it. If the manager raised the fee above the follower's stated limit in the meantime, the join reverts.</li>
+    <li>A join that would push the manager below their floor reverts. That limit is the Syndicate's <strong>capacity</strong>; the manager raises it by adding more of their own capital.</li>
+  </ul>
+
+  <h3>3.3 Passive LPs post orders; managers fill them</h3>
+  <p>A passive LP escrows one of the pool's tokens with four terms: the <strong>fee</strong> they'll pay, the <strong>minimum manager amount</strong> (valued at the block-start price), the <strong>minimum floor</strong> the manager must keep, and an optional <strong>pool-depth floor</strong> so they're never placed in a thin pool. They can edit or cancel until it's filled. <strong>Every edit bumps the order's version</strong> and a fill must name the version it saw, so neither side can be caught by terms that changed underneath them. A fill opens a new Syndicate with the manager's capital, and adds the order's owner as its first follower at the order's own fee.</p>
+
+  <h3>3.4 Fees are collected and split</h3>
+  <p>Fees stay inside the Uniswap position until something collects them: any change to the position (a join, a leave, a top-up, a rebalance or a close) collects them first, and anyone can collect at any time. They are split by shares, and then each follower pays their own fee to the manager. With the position earning $1,000:</p>
+  <table>
+    <tr><th>Holder</th><th class="num">Shares</th><th class="num">Gross fees</th><th class="num">Fee paid</th><th class="num">Final</th></tr>
+    <tr><td>Manager</td><td class="num">50%</td><td class="num">$500</td><td class="num">+$65</td><td class="num"><strong>$565</strong></td></tr>
+    <tr><td>Alex, joined through his order at a 10% fee</td><td class="num">20%</td><td class="num">$200</td><td class="num">−$20</td><td class="num"><strong>$180</strong></td></tr>
+    <tr><td>Carol, joined later at the public 15%</td><td class="num">30%</td><td class="num">$300</td><td class="num">−$45</td><td class="num"><strong>$255</strong></td></tr>
+  </table>
+
+  <h3>3.5 The manager rebalances everyone</h3>
+  <p>When the price leaves the range, the position holds only one token and earns nothing. In one transaction the manager's rebalance removes the position, distributes its fees, swaps to the new range's mix in the same pool and adds it back. <strong>Shares don't change</strong>, so every follower moves with the manager. The hook only allows it if the new range contains the current price, the cooldown since the last rebalance has passed, and the price is close to the block-start price.</p>
+
+  <h3>3.6 Exits</h3>
+  <ul>
+    <li><strong>Followers can leave at any time</strong>, fully or partly, and receive their slice of the position plus their net fees. The Syndicate keeps running.</li>
+    <li><strong>The manager can withdraw down to their floor.</strong> If a withdrawal would leave them below it, <strong>the whole Syndicate closes instead</strong> and every follower is paid out. The manager's own transaction is the trigger, so no keeper or oracle is needed, and it is recorded as an <strong>auto-exit</strong> on their public record.</li>
+    <li><strong>The manager can close</strong> the Syndicate. They are paid at once; followers collect their payout whenever they like.</li>
+  </ul>
+  <p>Payouts are credited as claimable balances that each user withdraws themselves. Nothing is ever pushed to anyone, so no user can block another.</p>
+</section>
+
+<!-- ============================================================ 4 MECHANISM -->
+<section>
+  <h2><span class="n">4</span>The mechanism, in numbers</h2>
+  <p class="lede">Notation, for one Syndicate: \(S\) total shares, \(S_m\) the manager's shares, \(s_i\) and \(c_i\) follower \(i\)'s shares and locked fee rate, \(k\) the floor, \(P_0\) the hook's block-start price (token1 per token0), and \(V(x, y) = x\,P_0 + y\), the value of \(x\) token0 and \(y\) token1 at that price.</p>
+
+  <h3>4.1 Shares by value</h3>
+  <p>A join adds value \(V_{\text{add}}\) to a position worth \(V_{\text{before}}\), both measured at \(P_0\):</p>
+  $$\Delta S \;=\; S \cdot \frac{V_{\text{add}}}{V_{\text{before}}}$$
+  <p>\(V_{\text{add}}\) is what actually entered the position after the joiner's own swap, so the joiner pays their swap cost. Fees earned before the join are distributed to existing holders first, and because \(P_0\) is fixed at the first hook call of the block, nobody can move the price inside the block to buy shares cheaply.</p>
+
+  <h3>4.2 Fee split</h3>
+  <p>When the position collects fees \(F\), the manager's slice goes straight to them and the followers' slice raises a per-share accumulator \(A\):</p>
+  $$F_{\text{followers}} = F \cdot \frac{S - S_m}{S}, \qquad A \mathrel{+}= \frac{F_{\text{followers}}}{S - S_m}$$
+  <p>Follower \(i\)'s gross fees since they last settled (at accumulator value \(A_i\)), and how they divide:</p>
+  $$g_i = s_i\,(A - A_i), \qquad \underbrace{c_i\, g_i}_{\text{to the manager}} \;+\; \underbrace{(1 - c_i)\, g_i}_{\text{to the follower}} \;=\; g_i$$
+  <p>So the manager earns \(F_m = F \cdot S_m / S + \sum_i c_i\, g_i\). Each follower pays the rate they locked in, and settling one follower costs the same gas however many followers there are.</p>
+
+  <h3>4.3 Floor and capacity</h3>
+  <p>The rule, checked on every change: \(\;S_m / S \ge k\). The largest a Syndicate can grow is \(S_{\max} = S_m / k\), so the room left for followers is \(S_m / k - S\). With $100,000 of the manager's own and \(k = 25\%\), the Syndicate can hold $400,000 in total: room for $300,000 of followers.</p>
+  <p>Withdrawing \(w\) shares keeps the Syndicate open only if \((S_m - w)/(S - w) \ge k\), which solves to</p>
+  $$w \;\le\; \frac{S_m - k\,S}{1 - k}$$
+  <p>With the manager at $100,000, followers at $200,000 and \(k = 25\%\): <span style="white-space:nowrap">\(w \le (100{,}000 - 75{,}000) / 0.75 \approx \$33{,}333\).</span> Ask for more and the whole Syndicate closes instead, recorded as an auto-exit.</p>
+
+  <h3>4.4 Closing</h3>
+  <p>At close the router removes all liquidity and adds any idle tokens, giving totals \(T\) of each token. The manager is paid \(T \cdot S_m / S\) at once; the rest becomes a per-share payout that followers collect when they like, with no loop over followers:</p>
+  $$\pi = \frac{T - T \cdot S_m / S}{S - S_m}, \qquad \text{follower } i \text{ collects } s_i \cdot \pi$$
+
+  <h3>4.5 When followers are worth it to the manager</h3>
+  <p>Followers' liquidity also competes with the manager's own for the pool's fees. With the manager's liquidity \(L_m\) and the pool's other active liquidity \(L\), followers add to the manager's income only if their fee rate beats the manager's own share of active liquidity:</p>
+  $$c \;>\; b \;=\; \frac{L_m}{L + L_m}$$
+  <p>In a deep pool where the manager's liquidity is 5% of the rest, \(b \approx 4.8\%\): any fee above that makes every follower profitable for the manager. The router exposes \(b\) on-chain, and the app shows it as the "break-even fee" when opening a Syndicate or filling an order.</p>
+
+  <h3>4.6 Track record: net vs holding</h3>
+  <p>When a Syndicate closes, the hook compares what came out (plus fees) with simply holding what went in, both valued at the block-start price \(P_c\) of the closing block:</p>
+  $$N = V_{P_c}\!\left(x_{\text{out}} + f_x,\; y_{\text{out}} + f_y\right) - V_{P_c}\!\left(x_{\text{in}},\; y_{\text{in}}\right)$$
+  <p>\(N > 0\) means the management beat holding. Each manager's record keeps the sum of \(N\), how many Syndicates they opened and closed, total follower joins, and auto-exits.</p>
+
+  <div style="break-inside: avoid">
+  <h3>4.7 The price cap</h3>
+  <p>Every add to a Syndicate position (open, join, rebalance) must happen near the block-start price:</p>
+  $$\frac{\lvert \sqrt{P} - \sqrt{P_0} \rvert}{\sqrt{P_0}} \;\le\; 1\% \qquad\Longleftrightarrow\qquad \text{price within about } \pm 2\% \text{ of } P_0$$
+  <p>The limit is on \(\sqrt{P}\) because that is what Uniswap stores (\(1.01^2 \approx 1.02\)). Pushing the price and then acting in the same block is therefore useless. All conversions round once, always in the protocol's favour.</p>
+  </div>
+</section>
+
+<!-- ============================================================ 5 WHY A HOOK -->
+<section>
+  <h2><span class="n">5</span>Why it needs a hook</h2>
+  <p class="lede">A router alone could pool capital. It couldn't make the rules binding or the history trustworthy.</p>
+  <table>
+    <tr><th style="width:20%"></th><th style="width:42%">What the hook does</th><th>Why a router alone can't</th></tr>
+    <tr><td><strong>Block-start snapshot</strong></td><td>On the first hook call in each block (before a swap, an add or a remove), it stores the pool's price, tick and active liquidity. Every valuation in the system uses it.</td><td>Only a hook sees the first action of the block, before anyone can move the price.</td></tr>
+    <tr><td><strong>Mandatory rules</strong></td><td>Every change to a Syndicate position carries a label (open, join, rebalance, leave…) that the hook validates. A missing or wrong label reverts. Rebalances must contain the current price and respect the cooldown, and every add must be near the block-start price.</td><td>A router's checks only cover calls that go through it. The hook sits inside the PoolManager, so the rules apply to the position itself.</td></tr>
+    <tr><td><strong>History</strong></td><td>From the fees Uniswap v4 reports to hooks, it records tokens in and out, fees, rebalances, joins and how each Syndicate ended, and computes net vs holding at close.</td><td>The record is written by the referee, not by the party being judged.</td></tr>
+  </table>
+  <div class="callout"><p>The hook has <strong>no delta-returning permissions</strong>, so it can never move anyone's funds. Other LPs and traders use the pool as normal; for them, the hook only takes the snapshot.</p></div>
+</section>
+
+<!-- ============================================================ 6 SECURITY -->
+<section>
+  <h2><span class="n">6</span>Security</h2>
+  <h3>6.1 Guarantees</h3>
+  <div class="grid2">
+    <div class="card"><h3>No admin keys</h3><p>The contracts have no owner, no pause and no upgrade path. The deployer's only powers were two one-time wiring calls at deployment (hook → router, router → order book), both already used.</p></div>
+    <div class="card"><h3>Funds can't be trapped</h3><p>Followers can leave at any time, for any reason, including after a Syndicate has closed. Payouts are claimable balances, never pushed, so nobody can block anyone else.</p></div>
+    <div class="card"><h3>The floor is binding</h3><p>A manager can't hold less than \(k\) of an open Syndicate. Trying closes it, pays everyone out and records an auto-exit. \(k\) can never change.</p></div>
+    <div class="card"><h3>Terms can't be swapped</h3><p>Followers' fees are locked per follower. Orders are versioned, and fills must name the version they saw.</p></div>
+  </div>
+
+  <h3>6.2 Attacks and defences</h3>
+  <table>
+    <tr><th style="width:34%">Attack</th><th>Defence</th></tr>
+    <tr><td>The manager pulls their own capital and leaves followers with the risk.</td><td>Withdrawing below the floor closes the Syndicate, pays everyone out, and is recorded as an auto-exit.</td></tr>
+    <tr><td>So many followers join that the manager's stake becomes negligible.</td><td>Joins past capacity revert.</td></tr>
+    <tr><td>The manager raises the fee just before a follower's join lands.</td><td>The follower states a maximum fee; the join reverts above it. Existing followers never pay a new rate.</td></tr>
+    <tr><td>Order terms change while a fill is in flight.</td><td>Every edit bumps the version; the fill must name the version it saw.</td></tr>
+    <tr><td>Push the price, join cheaply, push it back.</td><td>Shares are priced at the block-start snapshot, and adds far from it revert.</td></tr>
+    <tr><td>Sandwich the manager's rebalance.</td><td>The rebalance must happen within the price cap of the block-start price, with the manager's own slippage limit.</td></tr>
+    <tr><td>Churn rebalances to burn followers' value on swaps.</td><td>A cooldown between rebalances (5 minutes on the testnets), and the new range must contain the current price.</td></tr>
+    <tr><td>Join, then claim fees earned before you arrived.</td><td>Fees are collected and distributed before every share change; a newcomer's accumulator starts at the current value.</td></tr>
+    <tr><td>Change the position directly, around the router.</td><td>The router owns the position, and every change must carry a label the hook validates. Nothing is opt-in.</td></tr>
+  </table>
+
+  <h3>6.3 Verification</h3>
+  <p><strong>80 tests</strong> pass: unit, integration against the real deploy script, fuzz, invariant, and live forks of the official Uniswap v4 deployments on Unichain Sepolia and Base Sepolia. Seven invariants are checked after every step of random sequences of every action (managers open, top up, change terms, rebalance, withdraw, close and fill orders; followers join and leave; passive LPs post, edit and cancel orders; traders swap; time passes):</p>
+  <table>
+    <tr><td style="width:4%" class="kanit">1</td><td><strong>Router solvency</strong>: the router can always pay every balance, fee and payout it owes.</td><td style="width:4%" class="kanit">5</td><td><strong>Shares add up</strong>: followers' shares sum exactly to the total minus the manager's.</td></tr>
+    <tr><td class="kanit">2</td><td><strong>Order book solvency</strong>: every open order's escrow is held in full.</td><td class="kanit">6</td><td><strong>Router and hook agree</strong>: the public track record matches the books.</td></tr>
+    <tr><td class="kanit">3</td><td><strong>Books match Uniswap</strong>: each Syndicate's recorded liquidity equals its real position.</td><td class="kanit">7</td><td><strong>Orders are honoured</strong>: a filled order's floor and fee survive as long as its owner stays.</td></tr>
+    <tr><td class="kanit">4</td><td><strong>Floor holds</strong>: every open Syndicate's manager holds at least their minimum.</td><td></td><td></td></tr>
+  </table>
+  <p>The code has also had a reviewed Slither static-analysis run. <strong>It has not had a professional audit</strong>, which is required before any mainnet deployment.</p>
+</section>
+
+<!-- ============================================================ 7 COMPARISON + 8 DEPLOYMENT -->
+<section>
+  <h2><span class="n">7</span>How it compares</h2>
+  <table>
+    <tr><th style="width:24%"></th><th>Managed vaults</th><th>Copy-trading platforms</th><th>Syndicate Hook</th></tr>
+    <tr><td>Manager's own money in the same position</td><td>Not required</td><td>Sometimes, off-chain</td><td><strong>Required, with a hook-enforced floor</strong></td></tr>
+    <tr><td>Manager can't quietly leave</td><td>No</td><td>No</td><td><strong>Leaving below the floor pays everyone out and is recorded</strong></td></tr>
+    <tr><td>Track record</td><td>Partial, off-chain analytics</td><td>Platform-reported</td><td><strong>Written by the hook, per Syndicate and per manager</strong></td></tr>
+    <tr><td>Passive side sets terms</td><td>No</td><td>No</td><td><strong>Yes: fee, manager amount, floor, pool depth</strong></td></tr>
+    <tr><td>Fee</td><td>Same for everyone</td><td>Same for everyone</td><td><strong>Locked per follower at the agreed rate</strong></td></tr>
+    <tr><td>Exit</td><td>Usually any time</td><td>Usually any time</td><td><strong>Any time, partly or fully</strong></td></tr>
+  </table>
+
+  <section class="flow">
+  <h2><span class="n">8</span>Deployment</h2>
+  <p>Syndicate Hook is live on two testnets against Uniswap's official v4 deployments, with demo pools on each and free test tokens in the app. All contracts are verified.</p>
+  <table class="mono">
+    <tr><th>Contract</th><th>Unichain Sepolia (1301)</th><th>Base Sepolia (84532)</th></tr>
+    <tr><td>SyndicateHook</td><td>0xbd1849333006a7c45315C181A8e0935fCA674f80</td><td>0xFD2C0cD443A4B2cA2A2f9bB29f5f7939DD61Cf80</td></tr>
+    <tr><td>SyndicateRouter</td><td>0xc97FE5b087f87f861C1c4406BE3BDEdB3A253084</td><td>0x69e3432F8B68D60126584DBf3a3B8e7b717cc32e</td></tr>
+    <tr><td>SyndicateOrderBook</td><td>0x452A5709ed3dDDABfE0e0393f0ab5476e5f3105D</td><td>0xc7fa076d744D3C98B27c0Ca0998dD506Db0B3d61</td></tr>
+  </table>
+  <ul>
+    <li><strong>App</strong>: <a href="https://syndicate-hook.vercel.app">syndicate-hook.vercel.app</a>. Browse Syndicates, join, post and fill orders, run a Syndicate from the Desk, and swap in the demo pools. Every action that needs several transactions (approvals, then the action) runs from one click.</li>
+    <li><strong>Indexer</strong>: a Ponder service reads every Syndicate event into Postgres and serves the history (followers, activity, pools) to the app.</li>
+    <li><strong>Source</strong>: <a href="https://github.com/0xEunum/syndicate">github.com/0xEunum/syndicate</a> (contracts, app and indexer).</li>
+  </ul>
+  </section>
+</section>
+
+<!-- ============================================================ 9 ROADMAP -->
+<section class="roadmap">
+  <h2><span class="n">9</span>Roadmap</h2>
+  <p class="lede">Beyond the hackathon, in rough order.</p>
+  <div class="grid2">
+    <div class="card"><h3>Before mainnet</h3><ul>
+      <li>A professional audit and a bug bounty; formal verification of the key invariants (solvency, floor, shares).</li>
+      <li><strong>Preview functions</strong> that return the exact shares or liquidity an action will give, so slippage limits and swap costs are exact before you sign.</li>
+      <li>Multi-block manipulation resistance (a TWAP or oracle check on top of the block-start snapshot).</li>
+      <li>Mainnet and L2 deployments with real pools created with the hook.</li>
+    </ul></div>
+    <div class="card"><h3>Market features</h3><ul>
+      <li>Followers proposing custom terms to an existing Syndicate.</li>
+      <li>Orders that pull into an existing Syndicate, accept any pool containing their token, expire, or fill partially.</li>
+      <li>Track-record filters on orders, enforced on-chain ("only managers with no auto-exits").</li>
+      <li>A performance fee on profit after impermanent loss, not only on trading fees.</li>
+    </ul></div>
+    <div class="card"><h3>Managers and automation</h3><ul>
+      <li>Signed-intent (EIP-712) rebalancing that anyone can submit: gasless, and usable from a phone.</li>
+      <li><strong>Agents</strong>: automated managers, order-filling bots and passive-LP agents.</li>
+      <li>A keeper that collects fees on a schedule; volatility-based range suggestions.</li>
+    </ul></div>
+    <div class="card"><h3>Product</h3><ul>
+      <li>Lists, search and history served by the indexer with paging, with live updates.</li>
+      <li>One-confirmation approvals (Permit2, batched wallet calls), charts, return estimates and notifications.</li>
+      <li>Manager profiles and leaderboards built on the hook's records.</li>
+    </ul></div>
+  </div>
+</section>
+
+<!-- ============================================================ 10 RISKS -->
+<section style="margin-top:20pt">
+  <h2><span class="n">10</span>Risks and disclaimer</h2>
+  <ul>
+    <li><strong>Market risk.</strong> A Syndicate is a concentrated liquidity position. Followers bear impermanent loss together with the manager, and a position out of range earns nothing. The manager's skin aligns incentives; it doesn't remove risk.</li>
+    <li><strong>Same-block protection only.</strong> The price cap stops moving the price and acting in the same block. Someone controlling consecutive blocks could still move it across a block boundary, at the cost of real arbitrage losses.</li>
+    <li><strong>Size versus pool.</strong> If a rebalance's own swap would move the price beyond the cap, it reverts. That protects followers, but a very large Syndicate in a thin pool can't rebalance.</li>
+    <li><strong>Fees on trading fees.</strong> The manager's fee is taken from trading fees, not from profit after impermanent loss. Net vs holding is recorded, not charged on.</li>
+    <li><strong>Scope.</strong> ERC-20 pools only (use WETH, not native ETH).</li>
+  </ul>
+  <div class="callout"><p><strong>Disclaimer.</strong> Syndicate Hook is experimental software built for the Uniswap Hook Incubator and deployed on testnets only. The contracts are not audited. Nothing in this document is financial advice or an offer of any investment. Test tokens have no value.</p></div>
+</section>
+
+</body>
+</html>

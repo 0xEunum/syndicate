@@ -1,0 +1,13 @@
+{
+  "name": "syndicate-hook-litepaper",
+  "private": true,
+  "type": "module",
+  "description": "Builds the Syndicate Hook litepaper PDF (frontend/public/syndicate-hook-litepaper.pdf) from litepaper.html.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "katex": "0.16.22",
+    "puppeteer-core": "24.10.0"
+  }
+}
