@@ -9,6 +9,7 @@ import { useAccount } from "wagmi";
 
 import { SkinRing } from "@/components/skin-ring";
 import { Badge } from "@/components/ui/badge";
+import { Paged } from "@/components/show-more";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -191,7 +192,7 @@ export function ManagerView() {
           {closed.length === 0 ? (
             <p className="text-muted-foreground">No closed Syndicates yet. The result vs holding is recorded when one closes.</p>
           ) : (
-            <ResultChart closed={closed} />
+            <ResultChart closed={closed.slice(-20)} />
           )}
           <p className="text-[13px] text-muted-foreground">
             What came out plus fees, minus simply holding what went in, both valued at the price when each Syndicate closed.
@@ -203,7 +204,8 @@ export function ManagerView() {
             Open now
           </h2>
           {open.length === 0 && <p className="text-muted-foreground">No open Syndicates right now.</p>}
-          {open.map((r) => (
+          <Paged items={open}>
+          {(visible) => visible.map((r) => (
             <div key={r.id.toString()} className="flex flex-wrap items-center gap-5 border-b pb-4 last:border-b-0 last:pb-0">
               <SkinRing managerPct={r.managerPct} floorPct={r.floorPct} size={84} thickness={13} label={`${Math.round(r.managerPct)}%`} sublabel="manager" />
               <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
@@ -221,6 +223,7 @@ export function ManagerView() {
               </Button>
             </div>
           ))}
+          </Paged>
         </section>
       </div>
 
@@ -231,6 +234,8 @@ export function ManagerView() {
         {closed.length === 0 ? (
           <p className="text-muted-foreground">None yet.</p>
         ) : (
+          <Paged items={[...closed].reverse()}>
+          {(visible) => (
           <div className="overflow-x-auto rounded-2xl border bg-card">
             <Table className="min-w-[860px]">
               <TableHeader>
@@ -245,7 +250,7 @@ export function ManagerView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {[...closed].reverse().map((r) => (
+                {visible.map((r) => (
                   <TableRow key={r.id.toString()}>
                     <TableCell>
                       <div className="flex flex-col gap-0.5">
@@ -272,6 +277,8 @@ export function ManagerView() {
               </TableBody>
             </Table>
           </div>
+          )}
+          </Paged>
         )}
       </section>
     </main>

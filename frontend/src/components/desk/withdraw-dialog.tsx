@@ -2,7 +2,7 @@
 
 import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
-import { useChainId, useWriteContract } from "wagmi";
+import { useChainId } from "wagmi";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { getDeployment } from "@/config/deployments";
 import { syndicateRouterAbi } from "@/generated/contracts";
 import type { SyndicateRow } from "@/hooks/use-market";
 import { useTx } from "@/hooks/use-tx";
+import { useWriteContract } from "@/hooks/use-write-contract";
 import { formatUsd } from "@/lib/format";
 
 const BPS = 10_000n;

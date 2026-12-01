@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { formatUnits, type Address } from "viem";
-import { useChainId, useReadContracts, useWriteContract } from "wagmi";
+import { useChainId, useReadContracts } from "wagmi";
 
 import { RangeBar } from "@/components/range-bar";
 import {
@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { Paged } from "@/components/show-more";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
@@ -25,7 +26,8 @@ import { getDeployment } from "@/config/deployments";
 import { syndicateHookAbi, syndicateRouterAbi } from "@/generated/contracts";
 import type { SyndicateRow } from "@/hooks/use-market";
 import { useTx } from "@/hooks/use-tx";
-import { formatBps, formatUsd, shortAddress } from "@/lib/format";
+import { useWriteContract } from "@/hooks/use-write-contract";
+import { DUST_USD, formatBps, formatUsd, shortAddress } from "@/lib/format";
 import { rangeTicks, unitMix, usdToToken1 } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 
@@ -281,6 +283,8 @@ export function FeesCard({ row, followers }: { row: SyndicateRow; followers: Add
         <p className="text-muted-foreground">No followers yet. When people join, your fee from each of them shows up here.</p>
       ) : (
         <>
+          <Paged items={rows}>
+          {(visible) => (
           <Table>
             <TableHeader>
               <TableRow>
@@ -291,7 +295,7 @@ export function FeesCard({ row, followers }: { row: SyndicateRow; followers: Add
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((r) => (
+              {visible.map((r) => (
                 <TableRow key={r.address}>
                   <TableCell>{shortAddress(r.address)}</TableCell>
                   <TableCell className="text-muted-foreground">{formatBps(r.feeBps)}</TableCell>
@@ -303,10 +307,12 @@ export function FeesCard({ row, followers }: { row: SyndicateRow; followers: Add
               ))}
             </TableBody>
           </Table>
+          )}
+          </Paged>
           <TxButton
             tx={tx}
             label={`Collect all ${formatUsd(total)}`}
-            disabled={total <= 0}
+            disabled={total < DUST_USD}
             onClick={() =>
               deployment &&
               tx.run({ pending: "Collecting your fees…", done: "Fees collected", doneDetail: "They're in your balance. Withdraw with Claim all." }, () =>

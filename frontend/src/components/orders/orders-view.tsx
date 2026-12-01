@@ -8,6 +8,7 @@ import { useAccount } from "wagmi";
 
 import { ClickableRow } from "@/components/clickable-row";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Paged } from "@/components/show-more";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -152,6 +153,8 @@ export function OrdersView() {
       )}
 
       {open.length > 0 && (
+        <Paged items={open}>
+          {(visible) => (
         <>
           <div className="hidden overflow-hidden rounded-2xl border bg-card md:block">
             <Table className="min-w-[820px]">
@@ -169,7 +172,7 @@ export function OrdersView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {open.map((o) => (
+                {visible.map((o) => (
                   <ClickableRow key={o.id.toString()} href={`/orders/${o.id}`}>
                     <TableCell>
                       <div className="flex flex-col gap-0.5">
@@ -202,7 +205,7 @@ export function OrdersView() {
             </Table>
           </div>
           <ul className="flex flex-col gap-3 md:hidden">
-            {open.map((o) => (
+            {visible.map((o) => (
               <li key={o.id.toString()} className="flex flex-col gap-4 rounded-2xl border bg-card p-5 transition-colors hover:border-follower">
                 <div className="flex flex-col gap-0.5">
                   <span className="font-heading text-xl font-medium">{o.token ? formatToken(o.amount, o.token.decimals, o.token.symbol) : "—"}</span>
@@ -231,6 +234,8 @@ export function OrdersView() {
             ))}
           </ul>
         </>
+          )}
+        </Paged>
       )}
     </main>
   );

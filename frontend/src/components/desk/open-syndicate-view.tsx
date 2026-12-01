@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { erc20Abi } from "viem";
-import { useAccount, useChainId, useWriteContract } from "wagmi";
+import { useAccount, useChainId } from "wagmi";
 
 import { SetupFields } from "@/components/setup/setup-fields";
 import { SkinRing } from "@/components/skin-ring";
@@ -21,6 +21,7 @@ import { syndicateRouterAbi } from "@/generated/contracts";
 import { useMarket, type PoolPricing } from "@/hooks/use-market";
 import { useTx } from "@/hooks/use-tx";
 import { useWalletTokens } from "@/hooks/use-wallet-tokens";
+import { useWriteContract } from "@/hooks/use-write-contract";
 import { formatUsd } from "@/lib/format";
 import { deriveSetup, initialSetup, type SetupState } from "@/lib/setup";
 import { poolIdOf } from "@/lib/uniswap";

@@ -22,6 +22,18 @@ function withTxLink(text: string | undefined, url: string | undefined) {
   );
 }
 
+/** Waits (up to ~15 s) until the RPC's latest block is at least `target`. */
+async function waitForBlock(client: { getBlockNumber: (args: { cacheTime: number }) => Promise<bigint> }, target: bigint) {
+  for (let i = 0; i < 30; i++) {
+    try {
+      if ((await client.getBlockNumber({ cacheTime: 0 })) >= target) return;
+    } catch {
+      // A failed read just means another try.
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
 export type TxStatus = "idle" | "wallet" | "pending";
 
 /**
@@ -49,8 +61,12 @@ export function useTx() {
       toastId = toast.add({ title: label.pending, description: withTxLink(undefined, url), type: "loading", timeout: 0 });
       const receipt = await client.waitForTransactionReceipt({ hash });
       if (receipt.status !== "success") throw new Error("The transaction failed on-chain.");
-      toast.update(toastId, { title: label.done, description: withTxLink(label.doneDetail, url), type: "success", timeout: 6000 });
+      // The node that answers the next reads can be a block or two behind the one that returned the receipt
+      // (providers balance requests across nodes). Wait until reads see the transaction's block, then refresh,
+      // so buttons don't come back showing the old state (e.g. "Allow" again right after allowing).
+      await waitForBlock(client, receipt.blockNumber);
       await queryClient.invalidateQueries();
+      toast.update(toastId, { title: label.done, description: withTxLink(label.doneDetail, url), type: "success", timeout: 6000 });
       return true;
     } catch (error) {
       const message = describeError(error);

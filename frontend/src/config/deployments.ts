@@ -45,8 +45,34 @@ export const deployments: Partial<Record<number, Deployment>> = {
     tickSpacing: 60,
     fromBlock: 0n,
   },
-  // 1301 (Unichain Sepolia): { ..., stateView: "0xc199F1072a74D4e905ABa1A84d9a45E2546B6222" } after the testnet deployment
-  // 84532 (Base Sepolia): { ..., stateView: "0x571291b572ed32ce6751a2Cb2486EbEe8DEfB9B4" } after the testnet deployment
+  // Unichain Sepolia: contracts/broadcast/DeploySyndicate.s.sol/1301/run-latest.json (deployed 2026-12-01).
+  1301: {
+    poolManager: "0x00B036B58a818B1BC34d502D3fE730Db729e62AC",
+    swapRouter: "0x9140a78c1A137c7fF1c151EC8231272aF78a99A4",
+    hook: "0xbd1849333006a7c45315C181A8e0935fCA674f80",
+    router: "0xc97FE5b087f87f861C1c4406BE3BDEdB3A253084",
+    orderBook: "0x452A5709ed3dDDABfE0e0393f0ab5476e5f3105D",
+    weth: "0x96181Af1EB359205A4f40bd557b358013B190E49",
+    usdc: "0x17Fc5887CEcaa0B7E99fF07Da04bDe516A35DD4A",
+    poolFee: 3000,
+    tickSpacing: 60,
+    stateView: "0xc199F1072a74D4e905ABa1A84d9a45E2546B6222",
+    fromBlock: 69243405n,
+  },
+  // Base Sepolia: contracts/broadcast/DeploySyndicate.s.sol/84532/run-latest.json (deployed 2026-12-01).
+  84532: {
+    poolManager: "0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408",
+    swapRouter: "0x8B5bcC363ddE2614281aD875bad385E0A785D3B9",
+    hook: "0xFD2C0cD443A4B2cA2A2f9bB29f5f7939DD61Cf80",
+    router: "0x69e3432F8B68D60126584DBf3a3B8e7b717cc32e",
+    orderBook: "0xc7fa076d744D3C98B27c0Ca0998dD506Db0B3d61",
+    weth: "0xb819EC67b6e1d06A66F01B692DA707ccC844e45F",
+    usdc: "0x9E3EA28542fD36B062ac768037fFb93708529Ad1",
+    poolFee: 3000,
+    tickSpacing: 60,
+    stateView: "0x571291b572ed32ce6751a2Cb2486EbEe8DEfB9B4",
+    fromBlock: 65870639n,
+  },
 };
 
 

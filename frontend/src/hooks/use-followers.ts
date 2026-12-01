@@ -5,6 +5,8 @@ import { getAbiItem, type Address } from "viem";
 import { useChainId, usePublicClient } from "wagmi";
 
 import { getDeployment } from "@/config/deployments";
+import { eventLogs } from "@/lib/indexer";
+import { scanLogs } from "@/lib/logs";
 import { syndicateRouterAbi } from "@/generated/contracts";
 
 /**
@@ -24,9 +26,32 @@ export function useFollowers(leaders: Map<bigint, Address>) {
     refetchInterval: 4_000,
     queryFn: async () => {
       if (!client || !deployment) throw new Error("not ready");
+      const common = { chainId, fromBlock: deployment.fromBlock, latestBlock: () => client.getBlockNumber() };
       const [joined, left] = await Promise.all([
-        client.getLogs({ address: deployment.router, fromBlock: deployment.fromBlock, event: getAbiItem({ abi: syndicateRouterAbi, name: "Joined" }) }),
-        client.getLogs({ address: deployment.router, fromBlock: deployment.fromBlock, event: getAbiItem({ abi: syndicateRouterAbi, name: "Left" }) }),
+        eventLogs({
+          chainId,
+          contract: "SyndicateRouter",
+          name: "Joined",
+          scan: () =>
+            scanLogs({
+              ...common,
+              key: `${chainId}:${deployment.router}:Joined`,
+              fetch: (fromBlock, toBlock) =>
+                client.getLogs({ address: deployment.router, event: getAbiItem({ abi: syndicateRouterAbi, name: "Joined" }), fromBlock, toBlock }),
+            }),
+        }),
+        eventLogs({
+          chainId,
+          contract: "SyndicateRouter",
+          name: "Left",
+          scan: () =>
+            scanLogs({
+              ...common,
+              key: `${chainId}:${deployment.router}:Left`,
+              fetch: (fromBlock, toBlock) =>
+                client.getLogs({ address: deployment.router, event: getAbiItem({ abi: syndicateRouterAbi, name: "Left" }), fromBlock, toBlock }),
+            }),
+        }),
       ]);
       // syndicateId → follower → net shares
       const net = new Map<bigint, Map<Address, bigint>>();

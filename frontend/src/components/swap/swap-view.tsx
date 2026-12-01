@@ -5,7 +5,7 @@ import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { ArrowDownUpIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 import { erc20Abi, formatUnits } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 
 import { LiquidityChart } from "@/components/liquidity-chart";
 import { PoolSelect, sortPools } from "@/components/pool-select";
@@ -21,6 +21,7 @@ import { useMarket, type PoolPricing, type SyndicateRow } from "@/hooks/use-mark
 import { usePoolReader } from "@/hooks/use-pool-reader";
 import { useTx } from "@/hooks/use-tx";
 import { useWalletTokens } from "@/hooks/use-wallet-tokens";
+import { useWriteContract } from "@/hooks/use-write-contract";
 import { formatPrice, formatToken, formatUsd } from "@/lib/format";
 import { parseAmount } from "@/lib/setup";
 import { estimateSwap, poolIdOf, splitBalanceDelta, token0PriceInToken1 } from "@/lib/uniswap";

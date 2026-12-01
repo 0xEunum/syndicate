@@ -14,9 +14,10 @@ import { env } from "@/config/env";
 /**
  * Chains Syndicate runs on. Unichain Sepolia and Base Sepolia use the official Uniswap v4 deployments; the local
  * Anvil chain is offered only when enabled (by default in development, never in a production build).
+ * The first chain is the default before a wallet connects, so Anvil goes last: the testnets work without it.
  */
 export const supportedChains = env.localChainEnabled
-  ? ([foundry, unichainSepolia, baseSepolia] as const)
+  ? ([unichainSepolia, baseSepolia, foundry] as const)
   : ([unichainSepolia, baseSepolia] as const);
 
 // Browser-extension wallets work without WalletConnect. Phone and QR-code wallets need a project ID, so they're

@@ -8,6 +8,7 @@ import { ClickableRow } from "@/components/clickable-row";
 import { SkinRing, SkinRingLegend } from "@/components/skin-ring";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Paged } from "@/components/show-more";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
@@ -408,8 +409,14 @@ export function ExploreView() {
 
         {rows.length > 0 && (
           <>
-            <SyndicatesTable rows={rows} followers={followers} />
-            <SyndicateCards rows={rows} followers={followers} />
+            <Paged items={rows}>
+              {(visible) => (
+                <>
+                  <SyndicatesTable rows={visible} followers={followers} />
+                  <SyndicateCards rows={visible} followers={followers} />
+                </>
+              )}
+            </Paged>
             <p className="text-[13px] text-muted-foreground">
               Net vs holding is each manager&apos;s total result across their closed Syndicates, compared with simply
               keeping the tokens.

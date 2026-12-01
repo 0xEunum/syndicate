@@ -5,6 +5,12 @@ const usd2 = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD"
 const compact = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2 });
 
 /** $318,400, or $12.40 below $100, or $1.42M with `compactAbove`. */
+/**
+ * Amounts worth less than a cent: shown as $0.00, so nothing to collect or claim. Fees accrue in tiny fractions
+ * (a little from every swap), and collecting a fraction of a cent costs more gas than it's worth.
+ */
+export const DUST_USD = 0.01;
+
 export function formatUsd(value: number, { compactAbove = Infinity }: { compactAbove?: number } = {}) {
   if (!Number.isFinite(value)) return "—";
   if (Math.abs(value) >= compactAbove) return compact.format(value);

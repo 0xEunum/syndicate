@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useChainId, useWriteContract } from "wagmi";
+import { useChainId } from "wagmi";
 
 import {
   AlertDialog,
@@ -19,6 +19,7 @@ import { getDeployment } from "@/config/deployments";
 import { syndicateOrderBookAbi } from "@/generated/contracts";
 import type { OrderRow } from "@/hooks/use-market";
 import { useTx } from "@/hooks/use-tx";
+import { useWriteContract } from "@/hooks/use-write-contract";
 import { formatToken } from "@/lib/format";
 
 /** Confirms, then cancels an open order. The escrow goes straight back to the wallet (not a claimable balance). */

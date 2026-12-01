@@ -5,7 +5,9 @@ import { erc20Abi, formatUnits, parseAbiItem, type Address, type ReadContractRet
 import { useQuery } from "@tanstack/react-query";
 import { useChainId, usePublicClient, useReadContracts } from "wagmi";
 
-import { getDeployment, type Deployment } from "@/config/deployments";
+import { demoPoolKey, getDeployment, type Deployment } from "@/config/deployments";
+import { eventLogs } from "@/lib/indexer";
+import { scanLogs } from "@/lib/logs";
 import { syndicateHookAbi, syndicateOrderBookAbi, syndicateRouterAbi } from "@/generated/contracts";
 import {
   amountsForLiquidity,
@@ -25,6 +27,8 @@ type OrderData = ReadContractReturnType<typeof syndicateOrderBookAbi, "getOrder"
 const REFRESH_MS = 4_000;
 const ORDER_STATUS_OPEN = 1;
 const BPS = 10_000;
+/** A stable empty result, for reads wagmi skips because they have no contracts. */
+const NO_RESULTS: never[] = [];
 
 export type TokenInfo = { address: Address; symbol: string; decimals: number };
 
@@ -142,7 +146,19 @@ function usePoolKeys(deployment: Deployment | undefined) {
     refetchInterval: 30_000,
     queryFn: async () => {
       if (!client || !deployment) return [];
-      const logs = await client.getLogs({ address: deployment.poolManager, event: initializeEvent, fromBlock: deployment.fromBlock });
+      const logs = await eventLogs({
+        chainId,
+        contract: "PoolManager",
+        name: "Initialize",
+        scan: () =>
+          scanLogs({
+            key: `${chainId}:${deployment.poolManager}:Initialize`,
+            chainId,
+            fromBlock: deployment.fromBlock,
+            latestBlock: () => client.getBlockNumber(),
+            fetch: (fromBlock, toBlock) => client.getLogs({ address: deployment.poolManager, event: initializeEvent, fromBlock, toBlock }),
+          }),
+      });
       return logs
         .filter((l) => l.args.hooks?.toLowerCase() === deployment.hook.toLowerCase())
         .map(
@@ -202,25 +218,32 @@ export function useMarket(): MarketState {
       : [],
     query: { ...query, enabled: Boolean(deployment) && counts.isSuccess },
   });
+  // wagmi never runs a read with an empty contract list (its data stays undefined), so a chain with no
+  // Syndicates and no orders yet has nothing to wait for here.
+  const noDetails = syndicateIds.length + orderIds.length === 0;
+  const detailsData = noDetails ? (counts.isSuccess ? NO_RESULTS : undefined) : details.data;
 
   const parsed = useMemo(() => {
-    if (!details.data) return undefined;
+    // Wait for the pool list too (unless it failed), so the first ready state already has every pool.
+    if (!detailsData || poolKeys.isPending) return undefined;
     const syndicates = syndicateIds.map((id, i) => ({
       id,
-      data: details.data[i * 3]?.result as SyndicateData | undefined,
-      record: details.data[i * 3 + 1]?.result as RecordData | undefined,
-      capacityShares: (details.data[i * 3 + 2]?.result as bigint | undefined) ?? 0n,
+      data: detailsData[i * 3]?.result as SyndicateData | undefined,
+      record: detailsData[i * 3 + 1]?.result as RecordData | undefined,
+      capacityShares: (detailsData[i * 3 + 2]?.result as bigint | undefined) ?? 0n,
     }));
-    const orders = details.data.slice(syndicateIds.length * 3).map((r) => r.result as OrderData | undefined);
+    const orders = detailsData.slice(syndicateIds.length * 3).map((r) => r.result as OrderData | undefined);
     const leaders = [...new Set(syndicates.flatMap((s) => (s.data ? [s.data.leader] : [])))];
     const keys = new Map<string, PoolKey>();
-    // Every Syndicate pool (so forms can offer them all), plus any pool a Syndicate or order uses.
+    // The demo pool (known from the deployment, so it's there even if the pool list can't load), every
+    // Syndicate pool (so forms can offer them all), plus any pool a Syndicate or order uses.
+    if (deployment) keys.set(poolIdOf(demoPoolKey(deployment)), demoPoolKey(deployment));
     for (const k of poolKeys.data ?? []) keys.set(poolIdOf(k), k);
     for (const s of syndicates) if (s.data) keys.set(poolIdOf(s.data.key), s.data.key);
     for (const o of orders) if (o) keys.set(poolIdOf(o.key), o.key);
     const currencies = [...new Set([...keys.values()].flatMap((k) => [k.currency0, k.currency1]))];
     return { syndicates, orders, leaders, keys: [...keys.entries()], currencies };
-  }, [details.data, syndicateIds, poolKeys.data]);
+  }, [detailsData, syndicateIds, poolKeys.data, poolKeys.isPending, deployment]);
 
   // Stage 3: leaders' track records, pool prices and token metadata.
   const leaders = useMemo(() => parsed?.leaders ?? [], [parsed]);
@@ -243,16 +266,18 @@ export function useMarket(): MarketState {
       : [],
     query: { ...query, enabled: Boolean(deployment) && Boolean(parsed) },
   });
+  const noExtras = leaders.length + poolEntries.length + currencies.length === 0;
+  const extrasData = noExtras ? (parsed ? NO_RESULTS : undefined) : extras.data;
 
   return useMemo<MarketState>(() => {
     if (!deployment) return { status: "no-deployment", chainId };
     const error = counts.error ?? details.error ?? extras.error;
     if (error) return { status: "error", error };
-    if (!parsed || !extras.data) return { status: "loading" };
+    if (!parsed || !extrasData) return { status: "loading" };
 
     const statsByLeader = new Map<string, LeaderStatsData>();
     leaders.forEach((leader, i) => {
-      const r = extras.data[i]?.result as LeaderStatsData | undefined;
+      const r = extrasData[i]?.result as LeaderStatsData | undefined;
       if (r) statsByLeader.set(leader.toLowerCase(), r);
     });
     const tokenInfo = new Map<string, TokenInfo>();
@@ -260,14 +285,14 @@ export function useMarket(): MarketState {
     currencies.forEach((address, i) => {
       tokenInfo.set(address.toLowerCase(), {
         address,
-        symbol: (extras.data[tokenBase + i * 2]?.result as string | undefined) ?? "?",
-        decimals: (extras.data[tokenBase + i * 2 + 1]?.result as number | undefined) ?? 18,
+        symbol: (extrasData[tokenBase + i * 2]?.result as string | undefined) ?? "?",
+        decimals: (extrasData[tokenBase + i * 2 + 1]?.result as number | undefined) ?? 18,
       });
     });
     // Prices: mUSDC is $1; every other token's USD price follows through the pools (mWETH from mWETH/mUSDC,
     // then mUNI from mUNI/mWETH, …).
     const priced = poolEntries.flatMap(([poolId, key], i) => {
-      const snap = extras.data[leaders.length + i]?.result as SnapshotData | undefined;
+      const snap = extrasData[leaders.length + i]?.result as SnapshotData | undefined;
       const token0 = tokenInfo.get(key.currency0.toLowerCase());
       const token1 = tokenInfo.get(key.currency1.toLowerCase());
       if (!snap || !token0 || !token1) return [];
@@ -409,7 +434,7 @@ export function useMarket(): MarketState {
         managersUsd: open.reduce((sum, r) => sum + r.managerUsd, 0),
       },
     };
-  }, [deployment, chainId, counts.error, details.error, extras.error, extras.data, parsed, leaders, poolEntries, currencies, orderIds]);
+  }, [deployment, chainId, counts.error, details.error, extras.error, extrasData, parsed, leaders, poolEntries, currencies, orderIds]);
 }
 
 /** One Syndicate from the market data, by id. */

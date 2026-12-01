@@ -5,6 +5,8 @@ import { getAbiItem, type Address } from "viem";
 import { useChainId, usePublicClient } from "wagmi";
 
 import { getDeployment } from "@/config/deployments";
+import { eventLogs } from "@/lib/indexer";
+import { scanLogs } from "@/lib/logs";
 import { syndicateOrderBookAbi, syndicateRouterAbi } from "@/generated/contracts";
 
 export type ActivityItem =
@@ -18,6 +20,9 @@ export type ActivityItem =
 export type FollowerSummary = { address: Address; shares: bigint; cutBps: number };
 
 const CLOSE_AUTO_EXIT = 9; // SyndicateTypes.Action.CLOSE_AUTO_EXIT
+
+/** Block timestamps already looked up ("chainId:block" → seconds). */
+const blockTimes = new Map<string, number>();
 
 /**
  * A Syndicate's history from the router's events, plus its current followers (addresses that joined and still
@@ -34,26 +39,64 @@ export function useSyndicateActivity(id: bigint | undefined, leader: Address | u
     refetchInterval: 6_000,
     queryFn: async () => {
       if (!client || !deployment || id === undefined || !leader) throw new Error("not ready");
-      const common = { address: deployment.router, fromBlock: deployment.fromBlock, args: { syndicateId: id } } as const;
+      const scan = <T,>(
+        name: string,
+        fetch: (fromBlock: bigint, toBlock: bigint) => Promise<T[]>,
+        contract: "SyndicateRouter" | "SyndicateOrderBook" = "SyndicateRouter",
+      ) =>
+        eventLogs({
+          chainId,
+          contract,
+          name,
+          syndicateId: id,
+          scan: () =>
+            scanLogs({ key: `${chainId}:${id}:${name}`, chainId, fromBlock: deployment.fromBlock, latestBlock: () => client.getBlockNumber(), fetch }),
+        });
+      const router = { address: deployment.router, args: { syndicateId: id } } as const;
       const [opened, joined, left, rebalanced, fees, closed, filled] = await Promise.all([
-        client.getLogs({ ...common, event: getAbiItem({ abi: syndicateRouterAbi, name: "SyndicateOpened" }) }),
-        client.getLogs({ ...common, event: getAbiItem({ abi: syndicateRouterAbi, name: "Joined" }) }),
-        client.getLogs({ ...common, event: getAbiItem({ abi: syndicateRouterAbi, name: "Left" }) }),
-        client.getLogs({ ...common, event: getAbiItem({ abi: syndicateRouterAbi, name: "Rebalanced" }) }),
-        client.getLogs({ ...common, event: getAbiItem({ abi: syndicateRouterAbi, name: "FeesDistributed" }) }),
-        client.getLogs({ ...common, event: getAbiItem({ abi: syndicateRouterAbi, name: "SyndicateClosed" }) }),
-        client.getLogs({
-          address: deployment.orderBook,
-          fromBlock: deployment.fromBlock,
-          event: getAbiItem({ abi: syndicateOrderBookAbi, name: "OrderFilled" }),
-          args: { syndicateId: id },
-        }),
+        scan("SyndicateOpened", (fromBlock, toBlock) =>
+          client.getLogs({ ...router, fromBlock, toBlock, event: getAbiItem({ abi: syndicateRouterAbi, name: "SyndicateOpened" }) }),
+        ),
+        scan("Joined", (fromBlock, toBlock) =>
+          client.getLogs({ ...router, fromBlock, toBlock, event: getAbiItem({ abi: syndicateRouterAbi, name: "Joined" }) }),
+        ),
+        scan("Left", (fromBlock, toBlock) =>
+          client.getLogs({ ...router, fromBlock, toBlock, event: getAbiItem({ abi: syndicateRouterAbi, name: "Left" }) }),
+        ),
+        scan("Rebalanced", (fromBlock, toBlock) =>
+          client.getLogs({ ...router, fromBlock, toBlock, event: getAbiItem({ abi: syndicateRouterAbi, name: "Rebalanced" }) }),
+        ),
+        scan("FeesDistributed", (fromBlock, toBlock) =>
+          client.getLogs({ ...router, fromBlock, toBlock, event: getAbiItem({ abi: syndicateRouterAbi, name: "FeesDistributed" }) }),
+        ),
+        scan("SyndicateClosed", (fromBlock, toBlock) =>
+          client.getLogs({ ...router, fromBlock, toBlock, event: getAbiItem({ abi: syndicateRouterAbi, name: "SyndicateClosed" }) }),
+        ),
+        scan("OrderFilled", (fromBlock, toBlock) =>
+          client.getLogs({
+            address: deployment.orderBook,
+            fromBlock,
+            toBlock,
+            event: getAbiItem({ abi: syndicateOrderBookAbi, name: "OrderFilled" }),
+            args: { syndicateId: id },
+          }),
+          "SyndicateOrderBook",
+        ),
       ]);
 
-      const blocks = [...new Set([...opened, ...joined, ...left, ...rebalanced, ...fees, ...closed].map((l) => l.blockNumber))];
+      // Event times: indexed events carry their block's timestamp; RPC logs (local Anvil) need one getBlock per
+      // block, cached across refreshes since a block's time never changes.
+      const all = [...opened, ...joined, ...left, ...rebalanced, ...fees, ...closed] as { blockNumber: bigint; timestamp?: bigint }[];
       const times = new Map<bigint, number>();
+      for (const l of all) if (typeof l.timestamp === "bigint") times.set(l.blockNumber, Number(l.timestamp));
+      const missing = [...new Set(all.map((l) => l.blockNumber))].filter((b) => !times.has(b));
       await Promise.all(
-        blocks.map(async (b) => times.set(b, Number((await client.getBlock({ blockNumber: b })).timestamp))),
+        missing.map(async (b) => {
+          const known = blockTimes.get(`${chainId}:${b}`);
+          const time = known ?? Number((await client.getBlock({ blockNumber: b })).timestamp);
+          blockTimes.set(`${chainId}:${b}`, time);
+          times.set(b, time);
+        }),
       );
       const t = (b: bigint) => times.get(b) ?? 0;
       const viaOrder = filled[0]?.args.orderId;

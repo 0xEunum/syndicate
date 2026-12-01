@@ -5,6 +5,7 @@ import { formatUnits } from "viem";
 import { useAccount, useReadContracts } from "wagmi";
 
 import { syndicateRouterAbi } from "@/generated/contracts";
+import { DUST_USD } from "@/lib/format";
 import { useMarket, type OrderRow, type SyndicateRow, type TokenInfo } from "@/hooks/use-market";
 import { amountsForLiquidity, sqrtPriceAtTick } from "@/lib/uniswap";
 
@@ -29,6 +30,9 @@ export type Claimable = TokenAmount;
 function amount(token: TokenInfo, raw: bigint, usdPerToken: number): TokenAmount {
   return { token, raw, usd: Number(formatUnits(raw, token.decimals)) * usdPerToken };
 }
+
+/** A stable empty result, for reads wagmi skips because they have no contracts. */
+const NO_RESULTS: never[] = [];
 
 /** The connected wallet's Syndicate stakes, fees, claimable balances and orders. */
 export function usePortfolio() {
@@ -62,15 +66,17 @@ export function usePortfolio() {
         : [],
     query: { enabled: Boolean(account && router && ready), refetchInterval: 4_000 },
   });
+  // wagmi never runs an empty read, so with no Syndicates yet there's nothing to wait for.
+  const data = syndicates.length === 0 ? NO_RESULTS : reads.data;
 
   return useMemo(() => {
     if (market.status !== "ready" || !account) return { market, account, positions: [], claimables: [], orders: [] as OrderRow[], loading: !account ? false : true };
-    if (!reads.data) return { market, account, positions: [], claimables: [], orders: [] as OrderRow[], loading: true };
+    if (!data) return { market, account, positions: [], claimables: [], orders: [] as OrderRow[], loading: true };
 
     const positions: Position[] = [];
     syndicates.forEach((row, i) => {
-      const f = reads.data[i * 2]?.result as { shares: bigint; cutBps: number } | undefined;
-      const owed = reads.data[i * 2 + 1]?.result as readonly [bigint, bigint] | undefined;
+      const f = data[i * 2]?.result as { shares: bigint; cutBps: number } | undefined;
+      const owed = data[i * 2 + 1]?.result as readonly [bigint, bigint] | undefined;
       if (!f || f.shares === 0n) return;
       const { pool } = row;
       const owed0 = owed?.[0] ?? 0n;
@@ -113,11 +119,12 @@ export function usePortfolio() {
       return r.pool.token0.address === t.address ? r.pool.usdPerToken0 : r.pool.usdPerToken1;
     };
     const claimables: Claimable[] = currencies
-      .map((t, i) => amount(t, (reads.data[base + i]?.result as bigint | undefined) ?? 0n, usdOf(t)))
-      .filter((c) => c.raw > 0n);
+      .map((t, i) => amount(t, (data[base + i]?.result as bigint | undefined) ?? 0n, usdOf(t)))
+      // Dust (under a cent, at a known price) isn't worth a transaction: no "Claim all $0.00".
+      .filter((c) => c.raw > 0n && !(c.usd > 0 && c.usd < DUST_USD));
 
     const orders = market.orders.filter((o) => o.owner.toLowerCase() === account.toLowerCase() && o.status === 1);
     return { market, account, positions, claimables, orders, loading: false };
-  }, [market, account, reads.data, syndicates, currencies]);
+  }, [market, account, data, syndicates, currencies]);
 }
 

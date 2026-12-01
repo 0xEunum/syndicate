@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useChainId, useWriteContract } from "wagmi";
+import { useChainId } from "wagmi";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -11,6 +11,7 @@ import { getDeployment } from "@/config/deployments";
 import { syndicateRouterAbi } from "@/generated/contracts";
 import type { Position, TokenAmount } from "@/hooks/use-portfolio";
 import { useTx } from "@/hooks/use-tx";
+import { useWriteContract } from "@/hooks/use-write-contract";
 import { formatBps, formatToken, formatUsd } from "@/lib/format";
 
 const PARTS = [25, 50, 75, 100] as const;

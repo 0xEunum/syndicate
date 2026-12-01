@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { erc20Abi, formatUnits } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -14,6 +14,7 @@ import { syndicateRouterAbi } from "@/generated/contracts";
 import type { SyndicateRow } from "@/hooks/use-market";
 import { useTx } from "@/hooks/use-tx";
 import { useWalletTokens } from "@/hooks/use-wallet-tokens";
+import { useWriteContract } from "@/hooks/use-write-contract";
 import { formatUsd } from "@/lib/format";
 import { parseAmount, toInput, unitMix } from "@/lib/setup";
 

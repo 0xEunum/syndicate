@@ -12,6 +12,7 @@ import { SkinRing } from "@/components/skin-ring";
 import { JoinPanel } from "@/components/syndicate/join-panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Paged } from "@/components/show-more";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -263,8 +264,10 @@ export function SyndicateView() {
             </h2>
             {activity.isLoading && <Skeleton className="h-40 w-full rounded-2xl" />}
             {activity.data && (
+              <Paged items={activity.data.items} step={15}>
+                {(visible) => (
               <ol className="flex flex-col">
-                {activity.data.items.map((item, i) => {
+                {visible.map((item, i) => {
                   const { text, amount } = describe(item, row);
                   return (
                     <li key={`${item.block}-${i}`} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b py-3 last:border-b-0">
@@ -275,6 +278,8 @@ export function SyndicateView() {
                   );
                 })}
               </ol>
+                )}
+              </Paged>
             )}
             {activity.isError && <p className="text-sm text-muted-foreground">Couldn&apos;t load the activity. Retrying.</p>}
           </section>

@@ -3,8 +3,8 @@
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { DropletIcon } from "lucide-react";
 import { useState } from "react";
-import { parseUnits } from "viem";
-import { useAccount, useChainId, useReadContracts, useWriteContract } from "wagmi";
+import { formatUnits, parseUnits } from "viem";
+import { useAccount, useChainId, useReadContracts } from "wagmi";
 
 import { poolName, sortPools } from "@/components/pool-select";
 import { Button } from "@/components/ui/button";
@@ -16,10 +16,14 @@ import { mockErc20Abi } from "@/config/tokens";
 import { demoPoolKey } from "@/config/deployments";
 import { useMarket, type TokenInfo } from "@/hooks/use-market";
 import { useTx } from "@/hooks/use-tx";
+import { useWriteContract } from "@/hooks/use-write-contract";
 import { formatToken, formatUsd } from "@/lib/format";
 import { poolIdOf } from "@/lib/uniswap";
+import { cn } from "@/lib/utils";
 
 const USD_PER_TOKEN = 100_000;
+/** Holding at least this much of a token (in USD) counts as enough: the faucet skips it. */
+const ENOUGH_USD = 1_000;
 
 /** A round amount worth about $100k: 40 mWETH, 100,000 mUSDC, 1.7 mWBTC. */
 function mintAmount(token: TokenInfo, usdPrice: number) {
@@ -61,10 +65,21 @@ export function FaucetDialog() {
     query: { enabled: Boolean(address && pair.length), refetchInterval: 5_000 },
   });
 
+  // Only the tokens this wallet is low on (under ENOUGH_USD) get minted; re-checked for each pool.
+  const held = pair.map((t, i) => {
+    const balance = balances.data?.[i]?.result as bigint | undefined;
+    const usd = balance === undefined ? undefined : Number(formatUnits(balance, t.token.decimals)) * t.usd;
+    return { ...t, balance, enough: usd !== undefined && usd >= ENOUGH_USD };
+  });
+  // If balances can't be read, don't block: offer both.
+  const checking = !balances.isError && held.some((t) => t.balance === undefined);
+  const toMint = held.filter((t) => !t.enough);
+
   async function mintBoth() {
     if (!address) return;
-    for (const [i, t] of pair.entries()) {
-      setStep(`${i + 1} of ${pair.length}: ${t.token.symbol}`);
+    const list = toMint;
+    for (const [i, t] of list.entries()) {
+      setStep(`${i + 1} of ${list.length}: ${t.token.symbol}`);
       const ok = await tx.run({ pending: `Minting ${t.token.symbol}…`, done: `${t.token.symbol} added to your wallet` }, () =>
         writeContractAsync({ address: t.token.address, abi: mockErc20Abi, functionName: "mint", args: [address, t.amount.raw], chainId }),
       );
@@ -92,6 +107,14 @@ export function FaucetDialog() {
 
         {!address ? (
           <ConnectButton.Custom>{({ openConnectModal }) => <Button onClick={openConnectModal}>Connect wallet</Button>}</ConnectButton.Custom>
+        ) : market.status === "loading" ? (
+          <p className="flex items-center gap-2 text-muted-foreground">
+            <Spinner /> Loading pools…
+          </p>
+        ) : market.status === "error" ? (
+          <p className="text-destructive" role="alert">
+            Couldn&apos;t read this network. Check its RPC URL and try again.
+          </p>
         ) : !pool ? (
           <p className="text-muted-foreground">No demo pools on this network yet.</p>
         ) : (
@@ -115,13 +138,17 @@ export function FaucetDialog() {
             </Field>
 
             <div className="flex flex-col gap-2.5">
-              {pair.map((t, i) => {
-                const balance = balances.data?.[i]?.result as bigint | undefined;
+              {held.map((t) => {
+                const { balance } = t;
                 return (
                   <div key={t.token.address} className="flex items-center justify-between gap-3 rounded-xl bg-muted px-4 py-3">
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="font-heading text-lg font-medium">{formatToken(t.amount.raw, t.token.decimals, t.token.symbol)}</span>
-                      <span className="text-[13px] text-muted-foreground">about {formatUsd(t.amount.human * t.usd)}</span>
+                    <div className={cn("flex min-w-0 flex-col gap-0.5", t.enough && "text-muted-foreground")}>
+                      <span className={cn("font-heading text-lg font-medium", t.enough && "line-through")}>
+                        {formatToken(t.amount.raw, t.token.decimals, t.token.symbol)}
+                      </span>
+                      <span className="text-[13px] text-muted-foreground">
+                        {t.enough ? "You have enough already" : `about ${formatUsd(t.amount.human * t.usd)}`}
+                      </span>
                     </div>
                     {balance !== undefined && (
                       <span className="text-right text-[13px] text-muted-foreground">
@@ -135,17 +162,31 @@ export function FaucetDialog() {
               })}
             </div>
 
+            {!checking && toMint.length === 0 && (
+              <p className="text-sm">
+                You already have {held.map((t) => formatToken(t.balance ?? 0n, t.token.decimals, t.token.symbol)).join(" and ")}, enough to
+                try everything in this pool. Come back if either drops below {formatUsd(ENOUGH_USD)}.
+              </p>
+            )}
             <DialogFooter>
-              <Button size="lg" className="w-full" disabled={tx.busy} onClick={mintBoth}>
+              <Button size="lg" className="w-full" disabled={tx.busy || checking || toMint.length === 0} onClick={mintBoth}>
                 {tx.busy && <Spinner data-icon="inline-start" />}
                 {tx.status === "wallet"
                   ? `Confirm in your wallet (${step})`
                   : tx.status === "pending"
                     ? `Minting ${step}…`
-                    : `Mint ${pair.map((t) => t.token.symbol).join(" and ")}`}
+                    : checking
+                      ? "Checking your balances…"
+                      : toMint.length === 0
+                        ? "You have enough of both"
+                        : `Mint ${toMint.map((t) => t.token.symbol).join(" and ")}`}
               </Button>
             </DialogFooter>
-            <p className="text-[13px] text-muted-foreground">Two quick transactions, one per token.</p>
+            {toMint.length > 0 && (
+              <p className="text-[13px] text-muted-foreground">
+                {toMint.length === 2 ? "Two quick transactions, one per token." : "One quick transaction."}
+              </p>
+            )}
           </>
         )}
       </DialogContent>

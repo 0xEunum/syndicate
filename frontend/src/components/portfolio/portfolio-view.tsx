@@ -3,13 +3,14 @@
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { TriangleAlertIcon, WalletIcon } from "lucide-react";
 import Link from "next/link";
-import { useChainId, useWriteContract } from "wagmi";
+import { useChainId } from "wagmi";
 
 import { CancelOrderDialog } from "@/components/portfolio/cancel-order-dialog";
 import { LeaveDialog } from "@/components/portfolio/leave-dialog";
 import { SkinRing, SkinRingLegend } from "@/components/skin-ring";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Paged } from "@/components/show-more";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,7 +20,8 @@ import { getDeployment } from "@/config/deployments";
 import { syndicateRouterAbi } from "@/generated/contracts";
 import { usePortfolio, type Position, type TokenAmount } from "@/hooks/use-portfolio";
 import { useTx } from "@/hooks/use-tx";
-import { formatBps, formatToken, formatUsd, shortAddress } from "@/lib/format";
+import { useWriteContract } from "@/hooks/use-write-contract";
+import { DUST_USD, formatBps, formatToken, formatUsd, shortAddress } from "@/lib/format";
 
 function tokens(amounts: TokenAmount[]) {
   const parts = amounts.filter((a) => a.raw > 0n);
@@ -42,7 +44,7 @@ function CollectFeesButton({ position, account }: { position: Position; account:
     <Button
       variant="outline"
       size="sm"
-      disabled={tx.busy || position.feesUsd <= 0}
+      disabled={tx.busy || position.feesUsd < DUST_USD}
       onClick={() =>
         deployment &&
         tx.run({ pending: "Collecting your fees…", done: "Fees collected", doneDetail: "They're in your balance. Withdraw with Claim all." }, () =>
@@ -319,8 +321,14 @@ export function PortfolioView() {
         )}
         {positions.length > 0 && (
           <>
-            <PositionsTable positions={positions} account={account} />
-            <PositionCards positions={positions} account={account} />
+            <Paged items={positions}>
+              {(visible) => (
+                <>
+                  <PositionsTable positions={visible} account={account} />
+                  <PositionCards positions={visible} account={account} />
+                </>
+              )}
+            </Paged>
             <p className="text-[13px] text-muted-foreground">
               {closedWaiting.length > 0 &&
                 `${closedWaiting.length === 1 ? "One Syndicate you followed has" : `${closedWaiting.length} Syndicates you followed have`} closed; your payout is waiting. `}
@@ -343,7 +351,8 @@ export function PortfolioView() {
             and let managers come to you.
           </p>
         )}
-        {orders.map((o) => (
+        <Paged items={orders}>
+          {(visible) => visible.map((o) => (
           <div key={o.id.toString()} className="flex flex-wrap items-center gap-x-9 gap-y-4 rounded-2xl border bg-card p-6 transition-colors hover:border-follower">
             <div className="flex min-w-0 flex-[1_1_200px] flex-col gap-0.5">
               <span className="font-heading text-2xl font-medium">
@@ -373,7 +382,8 @@ export function PortfolioView() {
               <CancelOrderDialog order={o} />
             </div>
           </div>
-        ))}
+          ))}
+        </Paged>
       </section>
     </main>
   );

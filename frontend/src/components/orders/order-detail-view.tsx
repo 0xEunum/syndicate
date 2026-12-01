@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { erc20Abi } from "viem";
-import { useAccount, useChainId, useWriteContract } from "wagmi";
+import { useAccount, useChainId } from "wagmi";
 
 import { depthLabel } from "@/components/orders/orders-view";
 import { SetupFields } from "@/components/setup/setup-fields";
@@ -22,6 +22,7 @@ import { syndicateOrderBookAbi } from "@/generated/contracts";
 import { useMarket, type OrderRow, type PoolPricing } from "@/hooks/use-market";
 import { useTx } from "@/hooks/use-tx";
 import { useWalletTokens } from "@/hooks/use-wallet-tokens";
+import { useWriteContract } from "@/hooks/use-write-contract";
 import { formatBps, formatToken, formatUsd, shortAddress } from "@/lib/format";
 import { deriveSetup, initialSetup, type SetupState } from "@/lib/setup";
 import { cn } from "@/lib/utils";

@@ -4,7 +4,7 @@ import { ConnectButton } from "@rainbow-me/rainbowkit";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { erc20Abi, formatUnits, parseUnits, type Address } from "viem";
-import { useAccount, useChainId, usePublicClient, useReadContracts, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useReadContracts } from "wagmi";
 
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -17,6 +17,7 @@ import { getDeployment } from "@/config/deployments";
 import { syndicateRouterAbi } from "@/generated/contracts";
 import type { SyndicateRow } from "@/hooks/use-market";
 import { useTx } from "@/hooks/use-tx";
+import { useWriteContract } from "@/hooks/use-write-contract";
 import { formatBps, formatUsd } from "@/lib/format";
 import { amountsForLiquidity, sqrtPriceAtTick } from "@/lib/uniswap";
 
