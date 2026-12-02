@@ -213,7 +213,9 @@ function sortRows(rows: SyndicateRow[], sort: Sort) {
   const copy = [...rows];
   if (sort === "fee") return copy.sort((a, b) => a.feeBps - b.feeBps);
   if (sort === "skin") return copy.sort((a, b) => b.managerPct - a.managerPct);
-  return copy.sort((a, b) => b.leaderStats.netVsHodlUsd - a.leaderStats.netVsHodlUsd);
+  // A record still being worked out (NaN) sorts as zero.
+  const record = (r: SyndicateRow) => (Number.isFinite(r.leaderStats.netVsHodlUsd) ? r.leaderStats.netVsHodlUsd : 0);
+  return copy.sort((a, b) => record(b) - record(a));
 }
 
 /**
@@ -239,6 +241,9 @@ export function ExploreView() {
   const [filters, setFilters] = useState<Filter[]>([]);
   const [query, setQuery] = useState("");
 
+  // Sorting by track record waits for the records, so the list appears once, already in order, instead of
+  // re-sorting a moment later.
+  const waitingForRecords = market.status === "ready" && market.recordsLoading && sort === "record";
   const rows = useMemo(() => {
     if (market.status !== "ready") return [];
     let open = market.syndicates.filter((r) => r.open);
@@ -371,7 +376,7 @@ export function ExploreView() {
           />
         </InputGroup>
 
-        {market.status === "loading" && (
+        {(market.status === "loading" || waitingForRecords) && (
           <div className="flex flex-col gap-3">
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-20 w-full rounded-2xl" />
@@ -427,7 +432,7 @@ export function ExploreView() {
           </Empty>
         )}
 
-        {rows.length > 0 && (
+        {rows.length > 0 && !waitingForRecords && (
           <>
             <Paged items={rows}>
               {(visible) => (

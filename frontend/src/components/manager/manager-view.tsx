@@ -30,7 +30,7 @@ function duration(from: number, to: number) {
 
 /** One bar per closed Syndicate: magenta above the line for a gain vs holding, wine below for a loss. */
 function ResultChart({ closed }: { closed: SyndicateRow[] }) {
-  const max = Math.max(1, ...closed.map((r) => Math.abs(r.netVsHodlUsd)));
+  const max = Math.max(1, ...closed.map((r) => Math.abs(r.netVsHodlUsd)).filter(Number.isFinite));
   return (
     <div className="flex flex-col gap-2">
       <div

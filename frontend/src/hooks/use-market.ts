@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useChainId, usePublicClient, useReadContracts } from "wagmi";
 
 import { demoPoolKey, getDeployment, type Deployment } from "@/config/deployments";
+import { useNetVsHodl, type ClosedSyndicate } from "@/hooks/use-net-vs-hodl";
 import { eventLogs } from "@/lib/indexer";
 import { scanLogs } from "@/lib/logs";
 import { syndicateHookAbi, syndicateOrderBookAbi, syndicateRouterAbi } from "@/generated/contracts";
@@ -80,8 +81,14 @@ export type SyndicateRow = {
   rebalanceCount: number;
   /** 0 open, 1 closed by the manager, 2 auto-exit (ExitReason). */
   exitReason: number;
-  /** This Syndicate's result vs holding, set at close (USD at the close price; 0 while open). */
+  /**
+   * This Syndicate's result vs holding (USD; 0 while open). For closed Syndicates it's the app's own calculation
+   * (lib/net-vs-hodl.ts), not the hook's record, which over- or under-counts when swap leftovers sat idle; NaN
+   * while that calculation is still loading.
+   */
   netVsHodlUsd: number;
+  /** The hook record's payouts and fees (raw), which the corrected net vs holding starts from. */
+  hookOut: { amount0Out: bigint; amount1Out: bigint; fees0: bigint; fees1: bigint };
   leaderStats: {
     opened: number;
     closed: number;
@@ -122,6 +129,8 @@ export type MarketState =
       orders: OrderRow[];
       /** Every priced pool; the demo pool is always included. */
       pools: PoolPricing[];
+      /** Closed Syndicates' net vs holding is still being worked out (lists sorted by it should wait). */
+      recordsLoading: boolean;
       openOrders: number;
       totals: { openSyndicates: number; capitalUsd: number; managersUsd: number };
     };
@@ -383,6 +392,7 @@ export function useMarket(): MarketState {
         rebalanceCount: s.record.rebalanceCount,
         exitReason: s.record.exitReason,
         netVsHodlUsd: toUsd1(s.record.netVsHodl),
+        hookOut: { amount0Out: s.record.amount0Out, amount1Out: s.record.amount1Out, fees0: s.record.fees0, fees1: s.record.fees1 },
         leaderStats: {
           opened: stats?.syndicatesOpened ?? 0,
           closed: stats?.syndicatesClosed ?? 0,
@@ -427,6 +437,7 @@ export function useMarket(): MarketState {
       syndicates: rows,
       orders: orderRows,
       pools: [...pools.values()],
+      recordsLoading: false,
       openOrders: parsed.orders.filter((o) => o?.status === ORDER_STATUS_OPEN).length,
       totals: {
         openSyndicates: open.length,
@@ -441,7 +452,41 @@ export function useMarket(): MarketState {
   // dialog with them). Keep showing the last complete state for this chain until the new one is ready.
   const [lastReady, setLastReady] = useState<{ chainId: number; state: MarketState } | null>(null);
   if (state.status === "ready" && (lastReady?.state !== state || lastReady.chainId !== chainId)) setLastReady({ chainId, state });
-  return state.status === "loading" && lastReady?.chainId === chainId ? lastReady.state : state;
+  const base = state.status === "loading" && lastReady?.chainId === chainId ? lastReady.state : state;
+
+  // Net vs holding: the app's own calculation for closed Syndicates, in place of the hook's record (see
+  // lib/net-vs-hodl.ts for why). A manager's total is the sum over their closed Syndicates.
+  const closedRows = useMemo<ClosedSyndicate[]>(
+    () => (base.status === "ready" ? base.syndicates.filter((r) => !r.open).map((r) => ({ id: r.id, key: r.pool.key, hookOut: r.hookOut })) : []),
+    [base],
+  );
+  const records = useNetVsHodl(closedRows);
+  const corrected = records.data;
+  const recordsLoading = closedRows.length > 0 && records.isPending;
+  return useMemo<MarketState>(() => {
+    if (base.status !== "ready") return base;
+    const usd = new Map<bigint, number>();
+    for (const r of base.syndicates) {
+      if (r.open) continue;
+      const raw = corrected?.get(r.id);
+      usd.set(r.id, raw === undefined ? Number.NaN : Number(formatUnits(raw, r.pool.token1.decimals)) * r.pool.usdPerToken1);
+    }
+    const byLeader = new Map<string, number>();
+    for (const r of base.syndicates) {
+      if (r.open) continue;
+      const k = r.leader.toLowerCase();
+      byLeader.set(k, (byLeader.get(k) ?? 0) + (usd.get(r.id) ?? Number.NaN));
+    }
+    return {
+      ...base,
+      recordsLoading,
+      syndicates: base.syndicates.map((r) => ({
+        ...r,
+        netVsHodlUsd: r.open ? 0 : (usd.get(r.id) ?? Number.NaN),
+        leaderStats: { ...r.leaderStats, netVsHodlUsd: byLeader.get(r.leader.toLowerCase()) ?? 0 },
+      })),
+    };
+  }, [base, corrected, recordsLoading]);
 }
 
 /** One Syndicate from the market data, by id. */
