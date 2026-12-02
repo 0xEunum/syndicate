@@ -32,8 +32,14 @@ Built for the Uniswap Hook Incubator, Cohort 11 (UHI-11), with [Foundry](https:/
 | `SyndicateOrderBook` | [`0x452A5709ed3dDDABfE0e0393f0ab5476e5f3105D`](https://sepolia.uniscan.xyz/address/0x452A5709ed3dDDABfE0e0393f0ab5476e5f3105D) | [`0xc7fa076d744D3C98B27c0Ca0998dD506Db0B3d61`](https://sepolia.basescan.org/address/0xc7fa076d744D3C98B27c0Ca0998dD506Db0B3d61) |
 | Demo `mWETH` (18 decimals) | [`0x96181Af1EB359205A4f40bd557b358013B190E49`](https://sepolia.uniscan.xyz/address/0x96181Af1EB359205A4f40bd557b358013B190E49) | [`0xb819EC67b6e1d06A66F01B692DA707ccC844e45F`](https://sepolia.basescan.org/address/0xb819EC67b6e1d06A66F01B692DA707ccC844e45F) |
 | Demo `mUSDC` (6 decimals) | [`0x17Fc5887CEcaa0B7E99fF07Da04bDe516A35DD4A`](https://sepolia.uniscan.xyz/address/0x17Fc5887CEcaa0B7E99fF07Da04bDe516A35DD4A) | [`0x9E3EA28542fD36B062ac768037fFb93708529Ad1`](https://sepolia.basescan.org/address/0x9E3EA28542fD36B062ac768037fFb93708529Ad1) |
+| Demo `mWBTC` (8 decimals) | [`0x1A59E62F60985310EA96Be74DED1814AEcae4b54`](https://sepolia.uniscan.xyz/address/0x1A59E62F60985310EA96Be74DED1814AEcae4b54) | [`0xF45cB4Cf754425a91979e098eC78b6d8D8a6d97D`](https://sepolia.basescan.org/address/0xF45cB4Cf754425a91979e098eC78b6d8D8a6d97D) |
+| Demo `mUNI` (18 decimals) | [`0x8047b4B07d1597Fbc158fD57A638636d8190A8f1`](https://sepolia.uniscan.xyz/address/0x8047b4B07d1597Fbc158fD57A638636d8190A8f1) | [`0x18468D59E9F34544FFF90a8b011Fd67B176193A0`](https://sepolia.basescan.org/address/0x18468D59E9F34544FFF90a8b011Fd67B176193A0) |
+| Demo `mLINK` (18 decimals) | [`0xe2bB3C5074A85fe87CbE63DFc16d9802F6AbAD49`](https://sepolia.uniscan.xyz/address/0xe2bB3C5074A85fe87CbE63DFc16d9802F6AbAD49) | [`0x302277b9fE2Bde456595AC7C8E5970d854c83C34`](https://sepolia.basescan.org/address/0x302277b9fE2Bde456595AC7C8E5970d854c83C34) |
+| Demo `mARB` (18 decimals) | [`0xA8bb0284A67e81b4E5Abfa5E56d81cc2c8C9348f`](https://sepolia.uniscan.xyz/address/0xA8bb0284A67e81b4E5Abfa5E56d81cc2c8C9348f) | [`0x9503E70CFe146B04281e925E8B735DFF0bbA3541`](https://sepolia.basescan.org/address/0x9503E70CFe146B04281e925E8B735DFF0bbA3541) |
 
 Deployed 2026-12-01 with `DeploySyndicate.s.sol`, all verified. The broadcast logs are in `broadcast/DeploySyndicate.s.sol/<chainId>/`.
+
+Demo pools (2026-12-02, `DemoPools.s.sol`), all using the Syndicate hook, on both chains: mWETH/mUSDC 0.3% (the original) and 0.05%, mWBTC/mUSDC 0.3%, mUNI/mWETH 0.3%, mLINK/mUSDC 0.3% and mARB/mUSDC 1%. Each has six layered positions from ±1% to ±40% around its price, so depth peaks at the price like a real pool. Every demo token is freely mintable from the app's "Get test tokens".
 
 Uniswap v4 contracts used (official deployments, see [`script/config/uniswap-v4.json`](script/config/uniswap-v4.json)):
 

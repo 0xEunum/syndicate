@@ -1,0 +1,313 @@
+{
+  "transactions": [
+    {
+      "hash": "0x6b7c838083eda865dfb42eede1ff2ab23aca5e81b81a7b4f770bf5bd2ff43389",
+      "transactionType": "CALL",
+      "contractName": "MockERC20",
+      "contractAddress": "0x9e3ea28542fd36b062ac768037ffb93708529ad1",
+      "function": "mint(address,uint256)",
+      "functionAbi": "function mint(address to, uint256 amount)",
+      "arguments": [
+        "0xf511E1029dE5295f6D0dE05f4431DdA203e63607",
+        "1000000000000"
+      ],
+      "transaction": {
+        "from": "0xf511e1029de5295f6d0de05f4431dda203e63607",
+        "to": "0x9e3ea28542fd36b062ac768037ffb93708529ad1",
+        "gas": "0xc183",
+        "value": "0x0",
+        "input": "0x40c10f19000000000000000000000000f511e1029de5295f6d0de05f4431dda203e63607000000000000000000000000000000000000000000000000000000e8d4a51000",
+        "nonce": "0x18b",
+        "chainId": "0x14a34"
+      },
+      "additionalContracts": [],
+      "isFixedGasLimit": false
+    },
+    {
+      "hash": null,
+      "transactionType": "CALL",
+      "contractName": null,
+      "contractAddress": "0xf45cb4cf754425a91979e098ec78b6d8d8a6d97d",
+      "function": "mint(address,uint256)",
+      "functionAbi": "function mint(address to, uint256 amount)",
+      "arguments": [
+        "0xf511E1029dE5295f6D0dE05f4431DdA203e63607",
+        "1666666666"
+      ],
+      "transaction": {
+        "from": "0xf511e1029de5295f6d0de05f4431dda203e63607",
+        "to": "0xf45cb4cf754425a91979e098ec78b6d8d8a6d97d",
+        "gas": "0xc183",
+        "value": "0x0",
+        "input": "0x40c10f19000000000000000000000000f511e1029de5295f6d0de05f4431dda203e6360700000000000000000000000000000000000000000000000000000000635750aa",
+        "nonce": "0x18c",
+        "chainId": "0x14a34"
+      },
+      "additionalContracts": [],
+      "isFixedGasLimit": false
+    },
+    {
+      "hash": null,
+      "transactionType": "CALL",
+      "contractName": "PoolModifyLiquidityTest",
+      "contractAddress": "0x37429cd17cb1454c34e7f50b09725202fd533039",
+      "function": "modifyLiquidity((address,address,uint24,int24,address),(int24,int24,int256,bytes32),bytes)",
+      "functionAbi": "function modifyLiquidity(tuple(address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, tuple(int24 tickLower, int24 tickUpper, int256 liquidityDelta, bytes32 salt) params, bytes hookData) payable returns (int256 delta)",
+      "arguments": [
+        "(0x9E3EA28542fD36B062ac768037fFb93708529Ad1, 0xF45cB4Cf754425a91979e098eC78b6d8D8a6d97D, 3000, 60, 0xFD2C0cD443A4B2cA2A2f9bB29f5f7939DD61Cf80)",
+        "(-64080, -63960, 3807885825692, 0x0000000000000000000000000000000000000000000000000000000000000000)",
+        "0x"
+      ],
+      "transaction": {
+        "from": "0xf511e1029de5295f6d0de05f4431dda203e63607",
+        "to": "0x37429cd17cb1454c34e7f50b09725202fd533039",
+        "gas": "0x51e7f",
+        "value": "0x0",
+        "input": "0x5a6bcfda0000000000000000000000009e3ea28542fd36b062ac768037ffb93708529ad1000000000000000000000000f45cb4cf754425a91979e098ec78b6d8d8a6d97d0000000000000000000000000000000000000000000000000000000000000bb8000000000000000000000000000000000000000000000000000000000000003c000000000000000000000000fd2c0cd443a4b2ca2a2f9bb29f5f7939dd61cf80ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff05b0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff06280000000000000000000000000000000000000000000000000000037697ae969c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001400000000000000000000000000000000000000000000000000000000000000000",
+        "nonce": "0x18d",
+        "chainId": "0x14a34"
+      },
+      "additionalContracts": [],
+      "isFixedGasLimit": false
+    },
+    {
+      "hash": null,
+      "transactionType": "CALL",
+      "contractName": null,
+      "contractAddress": "0x9503e70cfe146b04281e925e8b735dff0bba3541",
+      "function": "mint(address,uint256)",
+      "functionAbi": "function mint(address to, uint256 amount)",
+      "arguments": [
+        "0xf511E1029dE5295f6D0dE05f4431DdA203e63607",
+        "1875000000000000000000000"
+      ],
+      "transaction": {
+        "from": "0xf511e1029de5295f6d0de05f4431dda203e63607",
+        "to": "0x9503e70cfe146b04281e925e8b735dff0bba3541",
+        "gas": "0xb714",
+        "value": "0x0",
+        "input": "0x40c10f19000000000000000000000000f511e1029de5295f6d0de05f4431dda203e63607000000000000000000000000000000000000000000018d0bf423c03d8de00000",
+        "nonce": "0x18e",
+        "chainId": "0x14a34"
+      },
+      "additionalContracts": [],
+      "isFixedGasLimit": false
+    },
+    {
+      "hash": null,
+      "transactionType": "CALL",
+      "contractName": "MockERC20",
+      "contractAddress": "0x9e3ea28542fd36b062ac768037ffb93708529ad1",
+      "function": "mint(address,uint256)",
+      "functionAbi": "function mint(address to, uint256 amount)",
+      "arguments": [
+        "0xf511E1029dE5295f6D0dE05f4431DdA203e63607",
+        "1500000000000"
+      ],
+      "transaction": {
+        "from": "0xf511e1029de5295f6d0de05f4431dda203e63607",
+        "to": "0x9e3ea28542fd36b062ac768037ffb93708529ad1",
+        "gas": "0xb6d2",
+        "value": "0x0",
+        "input": "0x40c10f19000000000000000000000000f511e1029de5295f6d0de05f4431dda203e636070000000000000000000000000000000000000000000000000000015d3ef79800",
+        "nonce": "0x18f",
+        "chainId": "0x14a34"
+      },
+      "additionalContracts": [],
+      "isFixedGasLimit": false
+    },
+    {
+      "hash": null,
+      "transactionType": "CALL",
+      "contractName": "PoolModifyLiquidityTest",
+      "contractAddress": "0x37429cd17cb1454c34e7f50b09725202fd533039",
+      "function": "modifyLiquidity((address,address,uint24,int24,address),(int24,int24,int256,bytes32),bytes)",
+      "functionAbi": "function modifyLiquidity(tuple(address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, tuple(int24 tickLower, int24 tickUpper, int256 liquidityDelta, bytes32 salt) params, bytes hookData) payable returns (int256 delta)",
+      "arguments": [
+        "(0x9503E70CFe146B04281e925E8B735DFF0bbA3541, 0x9E3EA28542fD36B062ac768037fFb93708529Ad1, 10000, 200, 0xFD2C0cD443A4B2cA2A2f9bB29f5f7939DD61Cf80)",
+        "(-278800, -278400, 11505870237626659222, 0x0000000000000000000000000000000000000000000000000000000000000000)",
+        "0x"
+      ],
+      "transaction": {
+        "from": "0xf511e1029de5295f6d0de05f4431dda203e63607",
+        "to": "0x37429cd17cb1454c34e7f50b09725202fd533039",
+        "gas": "0x636c2",
+        "value": "0x0",
+        "input": "0x5a6bcfda0000000000000000000000009503e70cfe146b04281e925e8b735dff0bba35410000000000000000000000009e3ea28542fd36b062ac768037ffb93708529ad1000000000000000000000000000000000000000000000000000000000000271000000000000000000000000000000000000000000000000000000000000000c8000000000000000000000000fd2c0cd443a4b2ca2a2f9bb29f5f7939dd61cf80fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbbef0fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbc0800000000000000000000000000000000000000000000000009fad10053979f196000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001400000000000000000000000000000000000000000000000000000000000000000",
+        "nonce": "0x190",
+        "chainId": "0x14a34"
+      },
+      "additionalContracts": [],
+      "isFixedGasLimit": false
+    },
+    {
+      "hash": null,
+      "transactionType": "CALL",
+      "contractName": "PoolModifyLiquidityTest",
+      "contractAddress": "0x37429cd17cb1454c34e7f50b09725202fd533039",
+      "function": "modifyLiquidity((address,address,uint24,int24,address),(int24,int24,int256,bytes32),bytes)",
+      "functionAbi": "function modifyLiquidity(tuple(address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, tuple(int24 tickLower, int24 tickUpper, int256 liquidityDelta, bytes32 salt) params, bytes hookData) payable returns (int256 delta)",
+      "arguments": [
+        "(0x9503E70CFe146B04281e925E8B735DFF0bbA3541, 0x9E3EA28542fD36B062ac768037fFb93708529Ad1, 10000, 200, 0xFD2C0cD443A4B2cA2A2f9bB29f5f7939DD61Cf80)",
+        "(-278800, -278400, 11505870237626659222, 0x0000000000000000000000000000000000000000000000000000000000000001)",
+        "0x"
+      ],
+      "transaction": {
+        "from": "0xf511e1029de5295f6d0de05f4431dda203e63607",
+        "to": "0x37429cd17cb1454c34e7f50b09725202fd533039",
+        "gas": "0x4550c",
+        "value": "0x0",
+        "input": "0x5a6bcfda0000000000000000000000009503e70cfe146b04281e925e8b735dff0bba35410000000000000000000000009e3ea28542fd36b062ac768037ffb93708529ad1000000000000000000000000000000000000000000000000000000000000271000000000000000000000000000000000000000000000000000000000000000c8000000000000000000000000fd2c0cd443a4b2ca2a2f9bb29f5f7939dd61cf80fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbbef0fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbc0800000000000000000000000000000000000000000000000009fad10053979f196000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000001400000000000000000000000000000000000000000000000000000000000000000",
+        "nonce": "0x191",
+        "chainId": "0x14a34"
+      },
+      "additionalContracts": [],
+      "isFixedGasLimit": false
+    },
+    {
+      "hash": null,
+      "transactionType": "CALL",
+      "contractName": "PoolModifyLiquidityTest",
+      "contractAddress": "0x37429cd17cb1454c34e7f50b09725202fd533039",
+      "function": "modifyLiquidity((address,address,uint24,int24,address),(int24,int24,int256,bytes32),bytes)",
+      "functionAbi": "function modifyLiquidity(tuple(address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, tuple(int24 tickLower, int24 tickUpper, int256 liquidityDelta, bytes32 salt) params, bytes hookData) payable returns (int256 delta)",
+      "arguments": [
+        "(0x9503E70CFe146B04281e925E8B735DFF0bbA3541, 0x9E3EA28542fD36B062ac768037fFb93708529Ad1, 10000, 200, 0xFD2C0cD443A4B2cA2A2f9bB29f5f7939DD61Cf80)",
+        "(-279000, -278200, 6359645791025541053, 0x0000000000000000000000000000000000000000000000000000000000000002)",
+        "0x"
+      ],
+      "transaction": {
+        "from": "0xf511e1029de5295f6d0de05f4431dda203e63607",
+        "to": "0x37429cd17cb1454c34e7f50b09725202fd533039",
+        "gas": "0x4d5ad",
+        "value": "0x0",
+        "input": "0x5a6bcfda0000000000000000000000009503e70cfe146b04281e925e8b735dff0bba35410000000000000000000000009e3ea28542fd36b062ac768037ffb93708529ad1000000000000000000000000000000000000000000000000000000000000271000000000000000000000000000000000000000000000000000000000000000c8000000000000000000000000fd2c0cd443a4b2ca2a2f9bb29f5f7939dd61cf80fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbbe28fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbc14800000000000000000000000000000000000000000000000058420026ef62afbd000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000001400000000000000000000000000000000000000000000000000000000000000000",
+        "nonce": "0x192",
+        "chainId": "0x14a34"
+      },
+      "additionalContracts": [],
+      "isFixedGasLimit": false
+    },
+    {
+      "hash": null,
+      "transactionType": "CALL",
+      "contractName": "PoolModifyLiquidityTest",
+      "contractAddress": "0x37429cd17cb1454c34e7f50b09725202fd533039",
+      "function": "modifyLiquidity((address,address,uint24,int24,address),(int24,int24,int256,bytes32),bytes)",
+      "functionAbi": "function modifyLiquidity(tuple(address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, tuple(int24 tickLower, int24 tickUpper, int256 liquidityDelta, bytes32 salt) params, bytes hookData) payable returns (int256 delta)",
+      "arguments": [
+        "(0x9503E70CFe146B04281e925E8B735DFF0bbA3541, 0x9E3EA28542fD36B062ac768037fFb93708529Ad1, 10000, 200, 0xFD2C0cD443A4B2cA2A2f9bB29f5f7939DD61Cf80)",
+        "(-279400, -277800, 3380573774552628060, 0x0000000000000000000000000000000000000000000000000000000000000003)",
+        "0x"
+      ],
+      "transaction": {
+        "from": "0xf511e1029de5295f6d0de05f4431dda203e63607",
+        "to": "0x37429cd17cb1454c34e7f50b09725202fd533039",
+        "gas": "0x51e2f",
+        "value": "0x0",
+        "input": "0x5a6bcfda0000000000000000000000009503e70cfe146b04281e925e8b735dff0bba35410000000000000000000000009e3ea28542fd36b062ac768037ffb93708529ad1000000000000000000000000000000000000000000000000000000000000271000000000000000000000000000000000000000000000000000000000000000c8000000000000000000000000fd2c0cd443a4b2ca2a2f9bb29f5f7939dd61cf80fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbbc98fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbc2d80000000000000000000000000000000000000000000000002eea35efd935fb5c000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000000000000000000000000000000000000001400000000000000000000000000000000000000000000000000000000000000000",
+        "nonce": "0x193",
+        "chainId": "0x14a34"
+      },
+      "additionalContracts": [],
+      "isFixedGasLimit": false
+    },
+    {
+      "hash": null,
+      "transactionType": "CALL",
+      "contractName": "PoolModifyLiquidityTest",
+      "contractAddress": "0x37429cd17cb1454c34e7f50b09725202fd533039",
+      "function": "modifyLiquidity((address,address,uint24,int24,address),(int24,int24,int256,bytes32),bytes)",
+      "functionAbi": "function modifyLiquidity(tuple(address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, tuple(int24 tickLower, int24 tickUpper, int256 liquidityDelta, bytes32 salt) params, bytes hookData) payable returns (int256 delta)",
+      "arguments": [
+        "(0x9503E70CFe146B04281e925E8B735DFF0bbA3541, 0x9E3EA28542fD36B062ac768037fFb93708529Ad1, 10000, 200, 0xFD2C0cD443A4B2cA2A2f9bB29f5f7939DD61Cf80)",
+        "(-280400, -276800, 1586448991983884455, 0x0000000000000000000000000000000000000000000000000000000000000004)",
+        "0x"
+      ],
+      "transaction": {
+        "from": "0xf511e1029de5295f6d0de05f4431dda203e63607",
+        "to": "0x37429cd17cb1454c34e7f50b09725202fd533039",
+        "gas": "0x51dd2",
+        "value": "0x0",
+        "input": "0x5a6bcfda0000000000000000000000009503e70cfe146b04281e925e8b735dff0bba35410000000000000000000000009e3ea28542fd36b062ac768037ffb93708529ad1000000000000000000000000000000000000000000000000000000000000271000000000000000000000000000000000000000000000000000000000000000c8000000000000000000000000fd2c0cd443a4b2ca2a2f9bb29f5f7939dd61cf80fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbb8b0fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbc6c0000000000000000000000000000000000000000000000000160432f3ed79d8a7000000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000001400000000000000000000000000000000000000000000000000000000000000000",
+        "nonce": "0x194",
+        "chainId": "0x14a34"
+      },
+      "additionalContracts": [],
+      "isFixedGasLimit": false
+    },
+    {
+      "hash": null,
+      "transactionType": "CALL",
+      "contractName": "PoolModifyLiquidityTest",
+      "contractAddress": "0x37429cd17cb1454c34e7f50b09725202fd533039",
+      "function": "modifyLiquidity((address,address,uint24,int24,address),(int24,int24,int256,bytes32),bytes)",
+      "functionAbi": "function modifyLiquidity(tuple(address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, tuple(int24 tickLower, int24 tickUpper, int256 liquidityDelta, bytes32 salt) params, bytes hookData) payable returns (int256 delta)",
+      "arguments": [
+        "(0x9503E70CFe146B04281e925E8B735DFF0bbA3541, 0x9E3EA28542fD36B062ac768037fFb93708529Ad1, 10000, 200, 0xFD2C0cD443A4B2cA2A2f9bB29f5f7939DD61Cf80)",
+        "(-281800, -275400, 933312099796389536, 0x0000000000000000000000000000000000000000000000000000000000000005)",
+        "0x"
+      ],
+      "transaction": {
+        "from": "0xf511e1029de5295f6d0de05f4431dda203e63607",
+        "to": "0x37429cd17cb1454c34e7f50b09725202fd533039",
+        "gas": "0x51e2f",
+        "value": "0x0",
+        "input": "0x5a6bcfda0000000000000000000000009503e70cfe146b04281e925e8b735dff0bba35410000000000000000000000009e3ea28542fd36b062ac768037ffb93708529ad1000000000000000000000000000000000000000000000000000000000000271000000000000000000000000000000000000000000000000000000000000000c8000000000000000000000000fd2c0cd443a4b2ca2a2f9bb29f5f7939dd61cf80fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbb338fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffbcc380000000000000000000000000000000000000000000000000cf3ca68ecf00ea0000000000000000000000000000000000000000000000000000000000000000500000000000000000000000000000000000000000000000000000000000001400000000000000000000000000000000000000000000000000000000000000000",
+        "nonce": "0x195",
+        "chainId": "0x14a34"
+      },
+      "additionalContracts": [],
+      "isFixedGasLimit": false
+    }
+  ],
+  "receipts": [
+    {
+      "type": "0x2",
+      "status": "0x1",
+      "cumulativeGasUsed": "0xc5939",
+      "logs": [
+        {
+          "address": "0x9e3ea28542fd36b062ac768037ffb93708529ad1",
+          "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "0x000000000000000000000000f511e1029de5295f6d0de05f4431dda203e63607"
+          ],
+          "data": "0x000000000000000000000000000000000000000000000000000000e8d4a51000",
+          "blockHash": "0x90438fd132c3e19910552029b8131b781d4ab7ab56447549b07c7069fd7f64d4",
+          "blockNumber": "0x3f6bc18",
+          "blockTimestamp": "0x6b102cf8",
+          "transactionHash": "0x6b7c838083eda865dfb42eede1ff2ab23aca5e81b81a7b4f770bf5bd2ff43389",
+          "transactionIndex": "0x3",
+          "logIndex": "0x1",
+          "removed": false
+        }
+      ],
+      "logsBloom": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008000000000040000000000000000000000000000000000000020000000000000000000800000000000000000000000010400000000000000200000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002000000000000000000000000001000000000000000000000000020000000000000000000000000000000400000000000000000000000000000000000",
+      "transactionHash": "0x6b7c838083eda865dfb42eede1ff2ab23aca5e81b81a7b4f770bf5bd2ff43389",
+      "transactionIndex": "0x3",
+      "blockHash": "0x90438fd132c3e19910552029b8131b781d4ab7ab56447549b07c7069fd7f64d4",
+      "blockNumber": "0x3f6bc18",
+      "gasUsed": "0x8451",
+      "effectiveGasPrice": "0x4c4b41",
+      "blobGasUsed": "0xae38",
+      "from": "0xf511e1029de5295f6d0de05f4431dda203e63607",
+      "to": "0x9e3ea28542fd36b062ac768037ffb93708529ad1",
+      "contractAddress": null,
+      "l1GasPrice": "0x16",
+      "l1GasUsed": "0x640",
+      "l1Fee": "0x2118c55a185",
+      "l1BaseFeeScalar": "0x44d",
+      "l1BlobBaseFee": "0x806780885",
+      "l1BlobBaseFeeScalar": "0xa118b",
+      "daFootprintGasScalar": "0x1be"
+    }
+  ],
+  "libraries": [],
+  "pending": [],
+  "returns": {},
+  "timestamp": 1796222209145,
+  "chain": 84532,
+  "commit": "c0888f7"
+}

@@ -31,7 +31,7 @@ A hook (`SyndicateHook`) is the referee. It enforces the rules on every liquidit
 
 ## Deployments
 
-Uniswap's official v4 PoolManager on each chain, a demo pool with free test tokens, and verified contracts:
+Uniswap's official v4 PoolManager on each chain, verified contracts, and six demo pools that use the hook (mWETH/mUSDC 0.3% and 0.05%, mWBTC/mUSDC, mUNI/mWETH, mLINK/mUSDC, mARB/mUSDC) with free test tokens. The demo token addresses are in [contracts/README.md](contracts/README.md#deployments).
 
 | Contract | Unichain Sepolia (1301) | Base Sepolia (84532) |
 |---|---|---|
@@ -44,6 +44,25 @@ Uniswap's official v4 PoolManager on each chain, a demo pool with free test toke
 | App (Next.js, [`frontend/`](frontend/README.md)) | [syndicate-hook.vercel.app](https://syndicate-hook.vercel.app), on Vercel |
 | Indexer (Ponder, [`indexer/`](indexer/README.md)) | [`syndicate-production-977c996b.up.railway.app`](https://syndicate-production-977c996b.up.railway.app/ready), on Railway |
 | Litepaper | [PDF](https://syndicate-hook.vercel.app/syndicate-hook-litepaper.pdf), built from [`docs/litepaper/`](docs/litepaper/) |
+
+## Partner integrations
+
+**Unichain.** Syndicate Hook is deployed and live on **Unichain Sepolia**, against Uniswap's official v4 PoolManager there, and the app opens on Unichain by default. Where it is in the code:
+
+| Part | Where |
+|---|---|
+| Deployment config: Unichain Sepolia's official v4 addresses (PoolManager, StateView, routers) | [`contracts/script/config/uniswap-v4.json`](contracts/script/config/uniswap-v4.json), read by [`contracts/script/HelperConfig.s.sol`](contracts/script/HelperConfig.s.sol) (chain 1301) |
+| RPC and contract verification on Uniscan | [`contracts/foundry.toml`](contracts/foundry.toml) (`unichain_sepolia`) |
+| Fork tests against the live Unichain Sepolia PoolManager | [`contracts/test/fork/LiveTestnets.t.sol`](contracts/test/fork/LiveTestnets.t.sol) (`UnichainSepoliaForkTest`) |
+| Deployment record | [`contracts/broadcast/DeploySyndicate.s.sol/1301/`](contracts/broadcast/DeploySyndicate.s.sol/1301/) and the addresses [above](#deployments) |
+| App: Unichain Sepolia as the default chain, its deployment and RPC | [`frontend/src/lib/wagmi.ts`](frontend/src/lib/wagmi.ts), [`frontend/src/config/deployments.ts`](frontend/src/config/deployments.ts), [`frontend/src/components/providers.tsx`](frontend/src/components/providers.tsx) |
+| Indexer: Unichain Sepolia events | [`indexer/ponder.config.ts`](indexer/ponder.config.ts), [`indexer/src/deployments.ts`](indexer/src/deployments.ts) |
+
+No other partner integrations. (The same contracts are also deployed on Base Sepolia, which is not a partner in this hookathon.)
+
+## Credits
+
+Built on [Uniswap v4](https://github.com/Uniswap/v4-core) (core and periphery libraries such as `TickMath`, `FullMath`, `StateLibrary` and `LiquidityAmounts`) and [OpenZeppelin](https://github.com/OpenZeppelin) (`BaseHook` and `CurrencySettler` from [uniswap-hooks](https://github.com/OpenZeppelin/uniswap-hooks), plus `SafeERC20` and `ReentrancyGuardTransient`), all imported as libraries. Everything else (the hook, router, order book, app and indexer) was written for this hookathon.
 
 ---
 
