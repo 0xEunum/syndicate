@@ -6,6 +6,9 @@
 
 > Live on Unichain Sepolia and Base Sepolia. Testnets only: the contracts are not audited.
 
+> [!IMPORTANT]
+> **This repo is the UHI-11 submission, frozen as it was judged.** Syndicate Hook won **3rd place** in the Active Management & Curation track. Development continues at **[syndicate-hook/syndicate](https://github.com/syndicate-hook/syndicate)**: new code, fixes and issues go there.
+
 ![A Syndicate's page: whose money is in it, the manager's floor, the shared position, and the way in](frontend/public/landing/syndicate-dark.png)
 
 ---
